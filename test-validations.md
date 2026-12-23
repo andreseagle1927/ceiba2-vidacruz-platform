@@ -82,3 +82,7 @@ Capture one authenticated webhook for a winning escalation and none for other ev
 - Check every business route with missing and wrong keys. Inspect logs, errors, metrics, images and tracked files for leaked secrets or clinical data. Follow one correlation ID from POST through alert receipt.
 - Verify health probes, classification and escalation counters and LLM timer across success and failure. Interrupt PostgreSQL and verify Triage readiness fails without restart loops.
 - Run the README from a clean checkout. Repeat authenticated registration, GET, PATCH, report, both assistant routes and an alert on AKS with synthetic data. Record image digest, revision, test reports, redacted HTTP results, receiver receipt and Azure URL. Mark blocked checks explicitly.
+
+## Compose-backed integration suites
+
+`TriageFlowIntegrationTest` and `AssistantFlowIntegrationTest` run against the local Compose dependencies when `CEIBA_COMPOSE_INTEGRATION=true`. They verify registration persistence and audit/outbox rows, valid then invalid transitions, Kafka-to-Redis count changes, stale event idempotency, exact no-protocol abstention and the provider-unavailable response. A clean normal test run skips these environment-dependent suites unless the flag is set.

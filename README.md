@@ -45,3 +45,14 @@ The local stack has been built and started. A synthetic CRITICO registration ret
 This is not a complete challenge submission. Transition events are not yet added to the outbox, SLA escalation is not yet persisted, assistant counts do not consume Kafka and currently return zeroes, assistant retrieves source sections through an OpenAI-compatible model and returns exact corpus passages with citations. The provider call is protected by a Resilience4j circuit breaker, but needs a configured key and still needs broader anti-hallucination tests, and the alert webhook is not implemented. Auth currently uses a shared API key. Integration tests are limited. A starter AKS manifest is in `deploy/k8s/vidacruz.yaml`. It requires image publishing, external PostgreSQL/Kafka networking, Secret creation and cluster smoke tests. No Azure deployment or evaluator repository has been provided. Do not use this as a clinical system.
 
 See [test-validations.md](test-validations.md) for target acceptance coverage and [plan.md](plan.md) for outstanding implementation steps. No Azure endpoint is available yet.
+
+## Integration tests
+
+Start the Compose dependencies and applications first. The integration tests use the host-facing Kafka listener on port 9094 and PostgreSQL on 5432, then exercise HTTP, R2DBC persistence, Kafka events and Redis projections.
+
+```sh
+docker compose up -d
+CEIBA_COMPOSE_INTEGRATION=true ./mvnw test
+```
+
+The integration suites are skipped during a plain `./mvnw test` unless `CEIBA_COMPOSE_INTEGRATION=true` is set. They use the shared local Compose database and Kafka broker, so run them only against the development stack.
