@@ -1,6 +1,17 @@
 server.port: 8081
 spring:
   application.name: assistant-service
+  jackson.deserialization.accept-float-as-int: false
+  codec.max-in-memory-size: 64KB
+  ai:
+    openai:
+      api-key: ${LLM_API_KEY:local-development-no-provider-key}
+      base-url: ${LLM_BASE_URL:https://openrouter.ai/api}
+      timeout: ${assistant.llm.timeout:30s}
+      max-retries: 0
+      chat.options:
+        model: ${LLM_MODEL:openrouter/free}
+        temperature: 0
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:kafka:9092}
     consumer:
@@ -16,3 +27,5 @@ spring:
 management:
   endpoints.web.exposure.include: health,info,metrics,prometheus
   endpoint.health.probes.enabled: true
+assistant.llm.timeout: ${LLM_TIMEOUT:30s}
+assistant.llm.enabled: ${LLM_ENABLED:true}

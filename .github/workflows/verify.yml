@@ -1,0 +1,31 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: alert-receiver/package-lock.json
+      - name: Run Java unit and acceptance tests
+        run: ./mvnw test
+      - name: Run alert receiver tests
+        working-directory: alert-receiver
+        run: npm ci && npm test
+      - name: Run PostgreSQL, Kafka and Redis integration tests
+        run: ./tests/run-compose-integration.sh

@@ -1,8 +1,64 @@
 package com.vidacruz.triage;
-import org.springframework.kafka.core.KafkaTemplate;import org.springframework.r2dbc.core.DatabaseClient;import org.springframework.scheduling.annotation.*;import org.springframework.stereotype.Component;import reactor.core.publisher.Flux;import java.util.*;
-@Component class OutboxPublisher {
- private final DatabaseClient db;private final KafkaTemplate<String,String> kafka;
- OutboxPublisher(DatabaseClient db,KafkaTemplate<String,String> kafka){this.db=db;this.kafka=kafka;}
- @Scheduled(fixedDelayString="${outbox.interval-ms:1000}") void publish(){db.sql("SELECT event_id,patient_id,payload FROM triage_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 100").map((r,m)->new Row(r.get("event_id",UUID.class),r.get("patient_id",UUID.class),r.get("payload",String.class))).all().concatMap(row->reactor.core.publisher.Mono.fromFuture(kafka.send("triaje.eventos",row.patient.toString(),row.payload)).then(db.sql("UPDATE triage_outbox SET published_at=NOW(),attempts=attempts+1 WHERE event_id=:id AND published_at IS NULL").bind("id",row.id).fetch().rowsUpdated())).subscribe();}
- private record Row(UUID id,UUID patient,String payload){}
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.SignalType;
+
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+@Component
+@ConditionalOnProperty(name = "outbox.enabled", havingValue = "true", matchIfMissing = true)
+class OutboxPublisher {
+    private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
+    private static final String TOPIC = "triaje.eventos";
+    private static final int BATCH_SIZE = 100;
+
+    private final VisitRepository visits;
+    private final KafkaTemplate<String, String> kafka;
+    private final TriageMetrics metrics;
+    private final AtomicBoolean running = new AtomicBoolean();
+
+    OutboxPublisher(VisitRepository visits, KafkaTemplate<String, String> kafka, TriageMetrics metrics) {
+        this.visits = visits;
+        this.kafka = kafka;
+        this.metrics = metrics;
+    }
+
+    @Scheduled(fixedDelayString = "${outbox.interval-ms:1000}")
+    void publish() {
+        if (!running.compareAndSet(false, true)) {
+            return;
+        }
+
+        UUID claimToken = UUID.randomUUID();
+        visits.oldestPendingOutboxAgeSeconds()
+                .doOnNext(metrics::recordOldestOutboxAge)
+                .then(visits.claimOutbox(claimToken, BATCH_SIZE))
+                .flatMapMany(Flux::fromIterable)
+                .concatMap(event -> send(event, claimToken))
+                .then()
+                .doFinally(this::completed)
+                .subscribe(null, error -> log.warn("Outbox poll failed with {}", error.getClass().getSimpleName()));
+    }
+
+    private Mono<Void> send(VisitRepository.OutboxItem event, UUID claimToken) {
+        return Mono.fromFuture(kafka.send(TOPIC, event.patientId().toString(), event.payload()))
+                .flatMap(result -> visits.markPublished(event.eventId(), claimToken))
+                .then()
+                .onErrorResume(error -> visits.markForRetry(event.eventId(), claimToken)
+                        .doOnError(markError -> log.error("Outbox retry could not be recorded: {}",
+                                markError.getClass().getSimpleName()))
+                        .then(Mono.empty()));
+    }
+
+    private void completed(SignalType ignored) {
+        running.set(false);
+    }
 }

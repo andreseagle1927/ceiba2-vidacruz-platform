@@ -1,3 +1,39 @@
 package com.vidacruz.triage;
-import org.springframework.beans.factory.annotation.Value;import org.springframework.http.HttpStatus;import org.springframework.stereotype.Component;import org.springframework.web.server.*;import reactor.core.publisher.Mono;
-@Component public class ApiKeyFilter implements WebFilter { @Value("${APP_API_KEY:local-dev-key}") String expected; public Mono<Void> filter(ServerWebExchange e,WebFilterChain c){String p=e.getRequest().getPath().value();if(p.startsWith("/actuator/"))return c.filter(e);String supplied=e.getRequest().getHeaders().getFirst("X-API-Key");if(expected.equals(supplied))return c.filter(e);e.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);return e.getResponse().setComplete();}}
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebFilter;
+import org.springframework.web.server.WebFilterChain;
+import reactor.core.publisher.Mono;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+
+@Component
+public final class ApiKeyFilter implements WebFilter {
+    private final byte[] expected;
+
+    public ApiKeyFilter(@Value("${APP_API_KEY}") String expected) {
+        if (expected.isBlank()) {
+            throw new IllegalStateException("APP_API_KEY must be configured");
+        }
+        this.expected = expected.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        String path = exchange.getRequest().getPath().value();
+        if (path.equals("/actuator/health") || path.startsWith("/actuator/health/")) {
+            return chain.filter(exchange);
+        }
+        String supplied = exchange.getRequest().getHeaders().getFirst("X-API-Key");
+        byte[] candidate = supplied == null ? new byte[0] : supplied.getBytes(StandardCharsets.UTF_8);
+        if (MessageDigest.isEqual(expected, candidate)) {
+            return chain.filter(exchange);
+        }
+        exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+        return exchange.getResponse().setComplete();
+    }
+}

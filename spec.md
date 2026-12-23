@@ -1,6 +1,6 @@
 # VidaCruz backend specification
 
-Source of requirements — `enunciado-prueba-dev-webflux.pdf`, pages 1–8. RF and RN identifiers refer to the assignment. Field spellings beyond the supplied examples, HTTP success codes, storage design, time conventions and operational policies below are proposed implementation decisions. See [ADRs](README.md) and [acceptance checks](test-validations.md).
+Source of requirements — `enunciado-prueba-dev-webflux.pdf`, pages 1–8. RF and RN identifiers refer to the assignment. Field spellings beyond the supplied examples, HTTP success codes, storage design, time conventions and operational policies below are proposed implementation decisions. Decisions are documented in [ADR-0001](docs/adr/0001-service-boundaries-and-storage.md), [ADR-0002](docs/adr/0002-grounded-protocol-assistant.md), and [ADR-0003](docs/adr/0003-escalation-alert-delivery.md); acceptance evidence is in [test-validations.md](test-validations.md).
 
 ## Scope and boundaries
 

@@ -1,17 +1,17 @@
 # VidaCruz WebFlux challenge
 
-Two Spring Boot 3 / Java 21 WebFlux services. This repository is an in-progress implementation of the supplied challenge. Local Compose starts PostgreSQL, Kafka, Redis and both APIs. `X-API-Key` is required on business routes, and `APP_API_KEY` controls it. Provider questions require `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` as environment settings. Compose passes the LLM settings from `.env`. Set `LLM_API_KEY` to enable matching clinical questions. Without a provider key, those questions return 503. The known out-of-corpus diabetes query returns the fixed abstention without calling the provider.
+Two Spring Boot 3.5 / Java 21 WebFlux services. Local Compose starts PostgreSQL, Kafka, Redis, the APIs and an alert receiver. Every business API requires `X-API-Key`; configure `APP_API_KEY` and `DB_PASSWORD` in `.env`. The Assistant uses Spring AI with OpenRouter's free model router. Set `LLM_API_KEY` and `LLM_ENABLED=true` to enable supported protocol questions. With the model disabled, in-corpus questions return 503 and out-of-corpus questions still abstain without contacting a provider.
 
 ## Run locally
 
-Install Docker Engine with Compose v2. From this directory run
+Install Docker Engine with Compose v2. Copy `.env.example` to `.env`, replace the API key and database password placeholders, and configure an OpenRouter key if provider-backed answers are wanted. Then run
 
 ```sh
 cp .env.example .env
 docker compose up --build -d
 ```
 
-The APIs use host ports 18080 (Triage) and 18081 (Assistant), and the local alert receiver uses 18090 because port 8080 is occupied on the development machine. The local key defaults to `local-dev-key`. Replace it before exposing the services. Build and unit tests run with `./mvnw test`.
+The APIs use host ports 18080 (Triage) and 18081 (Assistant), and the local alert receiver uses 18090. Build and unit tests run with `./mvnw test`; all dependency-backed integration suites run with `./tests/run-compose-integration.sh`. Alert receiver tests run with `cd alert-receiver && npm ci && npm test`.
 
 Register an exercise patient
 
@@ -31,31 +31,33 @@ flowchart LR
   T -->|R2DBC| DB[(PostgreSQL)]
   T -->|outbox publisher| K[Kafka triaje.eventos]
   Client --> A[Assistant WebFlux]
-  K -. planned projection .-> A
-  A -. planned read model .-> R[(Redis)]
-  A -. planned provider RAG .-> L[LLM]
+  K -->|Kafka consumer| A
+  A -->|versioned projection| R[(Redis)]
+  A -->|evidence-constrained protocol lookup| L[OpenAI-compatible LLM]
+  K -->|escalation consumer| W[Alert receiver]
+  W --> R
 ```
 
-The assignment's intended boundaries and ADRs are described in [spec.md](spec.md). The desired architecture uses domain/application/adapters per service, an outbox for reliable delivery, Redis for the assistant's event projection and evidence constrained RAG. Current code does not yet implement every described component.
+The requirement-level design is in [spec.md](spec.md). Architecture decisions are recorded in [ADR-0001](docs/adr/0001-service-boundaries-and-storage.md), [ADR-0002](docs/adr/0002-grounded-protocol-assistant.md), and [ADR-0003](docs/adr/0003-escalation-alert-delivery.md). Triage uses a PostgreSQL transactional outbox and Kafka; Assistant uses a Redis projection. The protocol assistant retrieves from the seven-section corpus and returns exact selected section text with citations.
 
 ## Delivery status and remaining requirements
 
-The local stack has been built and started. A synthetic CRITICO registration returned 201, and the record remained available after restarting Triage. Unit tests pass. The outbox has published a registration event and the Kafka topic exists.
+The local Compose stack and isolated integration runner have been verified. Tests cover classification, missing fields, lifecycle transitions, report query, outbox lease/retry, SLA escalation, Kafka-to-Redis counts, stale-event idempotency, all seven corpus sections, unsupported questions, exact citation extraction, and provider-unavailable behavior. Live local smoke checks with the free provider returned exact cited corpus sections for three supported questions and abstained for an unsupported diabetes question. Custom Micrometer metrics expose classification and escalation counts, alert retries and dead letters, LLM outcome timers and breaker state, and oldest outbox age.
 
-This is not a complete challenge submission. Transition events are not yet added to the outbox, SLA escalation is not yet persisted, assistant counts do not consume Kafka and currently return zeroes, assistant retrieves source sections through an OpenAI-compatible model and returns exact corpus passages with citations. The provider call is protected by a Resilience4j circuit breaker, but needs a configured key and still needs broader anti-hallucination tests, and the alert webhook is not implemented. Auth currently uses a shared API key. Integration tests are limited. A starter AKS manifest is in `deploy/k8s/vidacruz.yaml`. It requires image publishing, external PostgreSQL/Kafka networking, Secret creation and cluster smoke tests. No Azure deployment or evaluator repository has been provided. Do not use this as a clinical system.
+The Hetzner single-node Kubernetes deployment runs behind HTTPS. This is a challenge implementation and development deployment, not a production clinical system. Remaining release work includes recurring off-host backup synchronization, multi-node/node-loss recovery, full load and failure-injection coverage, external evaluator/acceptance evidence, and the Azure AKS/registry deployment. Authentication is a shared API key; use stronger identity and authorization before real-world use. The Redis projection and alert storage depend on Redis persistence and still need a tested full disaster-recovery procedure.
 
-See [test-validations.md](test-validations.md) for target acceptance coverage and [plan.md](plan.md) for outstanding implementation steps. No Azure endpoint is available yet.
+See [test-validations.md](test-validations.md) for the verified checks and remaining acceptance coverage, and [plan.md](plan.md) for the delivery status. No Azure endpoint or evaluator repository is available in this workspace.
 
 ## Integration tests
 
-Start the Compose dependencies and applications first. The integration tests use the host-facing Kafka listener on port 9094 and PostgreSQL on 5432, then exercise HTTP, R2DBC persistence, Kafka events and Redis projections.
+The integration runner starts a separate PostgreSQL, Kafka and Redis stack on isolated host ports, reads the rendered Compose database password into the Maven process without printing it, and removes only that test stack when the run ends. It does not share database rows or Kafka claims with the development services.
 
 ```sh
-docker compose up -d
-CEIBA_COMPOSE_INTEGRATION=true ./mvnw test
+./tests/run-compose-integration.sh
 ```
 
-The integration suites are skipped during a plain `./mvnw test` unless `CEIBA_COMPOSE_INTEGRATION=true` is set. They use the shared local Compose database and Kafka broker, so run them only against the development stack.
+The integration suites remain skipped during a plain `./mvnw test`. The runner sets `CEIBA_COMPOSE_INTEGRATION=true` and uses separate PostgreSQL, Kafka and Redis ports for deterministic execution.
+To run one service's integration suite independently, set `CEIBA_TEST_MODULE`, for example `CEIBA_TEST_MODULE=assistant-service ./tests/run-compose-integration.sh`.
 
 
 ## Kubernetes deployment
@@ -85,6 +87,6 @@ To deploy the same version onto the configured SSH server's Kubernetes cluster, 
 
 ### PostgreSQL backup and restore
 
-On Hetzner, `deploy/k8s/backup-postgres-hetzner.sh` streams a PostgreSQL custom-format dump directly from the pod, validates the archive with `pg_restore --list`, writes it with mode `0600` under `/home/andres/backups/vidacruz/postgres`, and removes backups older than 14 days. `deploy/systemd/vidacruz-postgres-backup.timer` schedules this daily at 02:30 UTC with up to 15 minutes of delay. The timer was run successfully through systemd, and its archive was restored to an isolated database with matching row counts for visits, audit, and outbox. These host-local backups help with database-level mistakes but do not survive loss of the Hetzner host. A private Drive copy of `vidacruz-postgres-20261223T025309Z.dump` was uploaded to the [VidaCruz PostgreSQL Backups folder](https://drive.google.com/drive/folders/1JgWm4ykTkZQQ-vmapPp9wEzBBupkXk0n), downloaded again, and SHA-256 matched the server archive. This is a one-time off-host recovery point; daily Drive upload is not active because the server has no configured Drive OAuth client. The backup script supports recurring upload when `VIDACRUZ_BACKUP_REMOTE` and a private rclone configuration are installed through `/etc/vidacruz/backup.env` and `/home/andres/.config/rclone/rclone.conf`.
+On Hetzner, `deploy/k8s/backup-postgres-hetzner.sh` streams a PostgreSQL custom-format dump directly from the pod, validates the archive with `pg_restore --list`, writes it with mode `0600` under `/home/andres/backups/vidacruz/postgres`, and removes backups older than 14 days. `deploy/systemd/vidacruz-postgres-backup.timer` schedules this daily at 02:30 UTC with up to 15 minutes of delay. The timer was run successfully through systemd, and its archive was restored to an isolated database with matching row counts for visits, audit, and outbox. These host-local backups help with database-level mistakes but do not survive loss of the Hetzner host. One off-host copy was downloaded and SHA-256 matched the server archive. This is a one-time off-host recovery point; daily upload is not active because the server has no configured Drive OAuth client. The backup script supports recurring upload when `VIDACRUZ_BACKUP_REMOTE` and a private rclone configuration are installed through `/etc/vidacruz/backup.env` and `/home/andres/.config/rclone/rclone.conf`.
 
 To inspect a dump without replacing production, restore it to a temporary database using `pg_restore -U triage --no-owner -d vidacruz_restore_check -`. For disaster recovery into `triage`, pause Triage and Assistant first, take a current dump if the database is readable, and restore the selected archive with `pg_restore --clean --if-exists --no-owner -U triage -d triage -`; then verify records and restart the applications. The production restore command is destructive and must be used only during an intentional recovery.

@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: triage
       POSTGRES_USER: triage
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-triage}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
     ports: ["5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U triage"]
@@ -34,10 +34,10 @@ services:
       dockerfile: triage-service/Dockerfile
     ports: ["18080:8080"]
     environment:
-      APP_API_KEY: ${APP_API_KEY:-local-dev-key}
+      APP_API_KEY: ${APP_API_KEY:?APP_API_KEY must be set in .env}
       DB_URL: r2dbc:postgresql://postgres:5432/triage
       DB_USER: triage
-      DB_PASSWORD: ${DB_PASSWORD:-triage}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,10 +50,12 @@ services:
       dockerfile: assistant-service/Dockerfile
     ports: ["18081:8081"]
     environment:
-      APP_API_KEY: ${APP_API_KEY:-local-dev-key}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      APP_API_KEY: ${APP_API_KEY:?APP_API_KEY must be set in .env}
+      LLM_API_KEY: ${LLM_API_KEY:-local-development-no-provider-key}
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://openrouter.ai/api/v1}
+      LLM_MODEL: ${LLM_MODEL:-openrouter/free}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-30s}
       KAFKA_BOOTSTRAP: kafka:9092
       REDIS_HOST: redis
     depends_on: [kafka, redis]
@@ -64,4 +66,6 @@ services:
       dockerfile: Dockerfile
     ports: ["18090:8090"]
     environment:
-      APP_API_KEY: ${APP_API_KEY:-local-dev-key}
+      APP_API_KEY: ${APP_API_KEY:?APP_API_KEY must be set in .env}
+      REDIS_URL: redis://redis:6379
+    depends_on: [redis]

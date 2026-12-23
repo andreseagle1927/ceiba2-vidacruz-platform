@@ -2,6 +2,21 @@
 
 This file contains planned acceptance assertions for the [specification](spec.md), followed by runtime evidence recorded below. Not every planned assertion has been run. Use synthetic records, a fixed UTC Clock, JUnit 5 parameterized tests, StepVerifier and WebTestClient. Exercise real PostgreSQL, Kafka and Redis with Testcontainers. Use controllable HTTP doubles for the LLM and team receiver. Await asynchronous assertions with deadlines and diagnostics instead of fixed sleeps.
 
+## Execution record · 2026-12-22
+
+- `./mvnw test` — passed after the implementation changes. Triage: 64 passed and 5 environment-gated integration tests skipped. Assistant: 9 passed and 2 integration tests skipped.
+- `./tests/run-compose-integration.sh` — passed against isolated PostgreSQL, Kafka and Redis. Triage: 71 passed, including full numeric validation boundaries, missing/null fields, malformed requests, correlation propagation, all lifecycle transitions, persisted concurrent one-time escalation, outbox linkage, audit and report checks. Assistant: 11 passed, including Kafka/Redis count projection, protocol selection and abstention, response validation, and provider-unavailable behavior.
+- `npm test` in `alert-receiver/` — passed, 8 tests covering authentication, schema/privacy rejection, idempotency, pagination, readiness, storage errors and request-size limits.
+- Spring AI/OpenRouter free-router smoke check — passed locally for hypertensive-crisis measures, sepsis initial actions and pediatric dehydration classification. Responses contained exact retrieved corpus text and matching citations; unsupported diabetes treatment abstained without provider text. The LLM request timer count increased only for the three supported provider calls.
+- Hetzner rollout — passed. All three application images rebuilt and imported; updated Triage, Assistant and alert-receiver deployments became Ready while PostgreSQL, Kafka and Redis stayed running.
+- Public HTTPS smoke — passed after rollout: assistant counts returned 401 without a key and 200 with the configured key; the Triage report returned 200; the provider-backed hypertensive-crisis question returned HTTP 200 with exact `PROTO-001 / Medidas iniciales` text and citation.
+- Alert receiver local HTTP smoke test — passed: readiness `200`, wrong API key `401`, first synthetic alert `202`, duplicate `200`, authenticated list `200`. The synthetic Redis event was removed after the check.
+- Updated application images were built and rolled out to Hetzner. All three application deployments completed; the PostgreSQL, Kafka and Redis pods remained ready. Public HTTPS Assistant counts returned `200` with the configured key and `401` without or with a wrong key. The alert receiver readiness endpoint returned `200` inside the cluster.
+- Lifecycle integration initially found that direct discharge incorrectly set `first_consult_at`; the R2DBC update now binds SQL `NULL` correctly, and the integration suite passed on rerun.
+- Previously recorded Hetzner smoke, persistence and PostgreSQL backup/restore checks are below. Those checks do not prove node-loss recovery or multi-node availability.
+
+This execution record covers automated tests and bounded runtime checks. The detailed T01–T09 sections remain the broader target matrix; assertions not explicitly listed as passed remain open. A free model route can change upstream, and these smoke checks do not measure clinical safety or paraphrase recall.
+
 ## T01 · RF-01, RN-01 and RN-02
 
 Run every PDF fixture through both the domain policy and POST. Supply nombreCompleto = Caso Uno and edad = 40. Assert 201, UUID, exact level, minutes, REGISTRADO, ISO timestamp, one registration audit and one corresponding outbox event. GET must reproduce input and show escalado=false.

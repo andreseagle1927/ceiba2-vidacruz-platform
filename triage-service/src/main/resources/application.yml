@@ -6,7 +6,12 @@ spring:
   r2dbc:
     url: ${DB_URL:r2dbc:postgresql://localhost:5432/triage}
     username: ${DB_USER:triage}
-    password: ${DB_PASSWORD:triage}
+    password: ${DB_PASSWORD}
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+  codec:
+    max-in-memory-size: 64KB
   sql.init.mode: always
 management:
   endpoints.web.exposure.include: health,info,metrics,prometheus
