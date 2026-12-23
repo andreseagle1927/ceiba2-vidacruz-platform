@@ -56,3 +56,17 @@ CEIBA_COMPOSE_INTEGRATION=true ./mvnw test
 ```
 
 The integration suites are skipped during a plain `./mvnw test` unless `CEIBA_COMPOSE_INTEGRATION=true` is set. They use the shared local Compose database and Kafka broker, so run them only against the development stack.
+
+
+## Kubernetes deployment
+
+`deploy/k8s` contains a single-node local development stack with PostgreSQL, Kafka, Redis, both APIs, and a local alert receiver. After creating `.env`, run `./deploy/k8s/deploy-local.sh`. It builds and loads images into kind, creates a Kubernetes Secret without printing its data, applies resources, then waits for rollouts. Access APIs with port forwarding
+
+```sh
+kubectl -n vidacruz port-forward service/triage 18080:8080
+kubectl -n vidacruz port-forward service/assistant 18081:8081
+```
+
+The app images use local image tags. For AKS, push them to Azure Container Registry and update `deploy/k8s/apps.yaml` to use those registry-qualified tags. The included Kafka, Redis and PostgreSQL manifests are single-replica development configurations. They need managed, durable services and appropriate networking/storage before production use.
+
+The current development host has no Kubernetes context and its rootless Docker systemd user service reports `Delegate=no`. Kind refuses to start until an administrator enables `Delegate=yes` for the user service. This session has no noninteractive sudo access, so the manifest was schema-validated but could not be applied to a cluster. An AKS deployment also needs an Azure subscription, ACR and kubeconfig with deploy rights.

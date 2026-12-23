@@ -1,4 +1,11 @@
+FROM maven:3.9.9-eclipse-temurin-21 AS build
+WORKDIR /workspace
+COPY pom.xml .
+COPY triage-service/pom.xml triage-service/pom.xml
+COPY assistant-service/pom.xml assistant-service/pom.xml
+COPY triage-service/src triage-service/src
+RUN mvn -B -q -pl triage-service -am -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY triage-service/target/*.jar app.jar
+COPY --from=build /workspace/triage-service/target/triage-service-1.0.0-SNAPSHOT.jar app.jar
 ENTRYPOINT ["java","-jar","/app/app.jar"]
