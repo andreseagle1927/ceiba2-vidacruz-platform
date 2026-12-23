@@ -29,6 +29,7 @@ spec:
             - {name: POSTGRES_DB, value: triage}
             - {name: POSTGRES_USER, value: triage}
             - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: vidacruz-secrets, key: DB_PASSWORD}}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
           readinessProbe: {exec: {command: ["sh", "-c", "pg_isready -U triage -d triage"]}, initialDelaySeconds: 5, periodSeconds: 5}
           volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
   volumeClaimTemplates:
