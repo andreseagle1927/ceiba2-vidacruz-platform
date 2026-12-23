@@ -1,114 +1,179 @@
-# VidaCruz WebFlux challenge
+# VidaCruz · CEIBA2 WebFlux platform
 
-Two Spring Boot 3.5 / Java 21 WebFlux services. Local Compose starts PostgreSQL, Kafka, Redis, the APIs and an alert receiver. Every business API requires `X-API-Key`; configure `APP_API_KEY` and `DB_PASSWORD` in `.env`. The Assistant uses Spring AI with OpenRouter's free model router. Set `LLM_API_KEY` and `LLM_ENABLED=true` to enable supported protocol questions. With the model disabled, in-corpus questions return 503 and out-of-corpus questions still abstain without contacting a provider.
+VidaCruz is a reactive triage and clinical protocol assistant built for the CEIBA2 developer challenge. It contains two Java 21 / Spring WebFlux services, PostgreSQL persistence, Kafka event delivery, Redis projections, and an authenticated alert receiver.
 
-## Current production status · 2026-12-23
+> **Production status:** the Hetzner deployment is live and its public routes and API contracts have been checked. It runs on a single node, so it is not highly available or clinically certified. [Current checks and limits](#production-status).
 
-VidaCruz is live at [vidacruz.adrenocromo.com](https://vidacruz.adrenocromo.com). In the latest production check, the Triage, Assistant, alert receiver, PostgreSQL, Kafka and Redis pods were all `1/1 Running`; Vault was also `1/1 Running`. The public root returned HTTP 200, and both [Triage Swagger](https://vidacruz.adrenocromo.com/docs/triage/swagger-ui.html) and [Assistant Swagger](https://vidacruz.adrenocromo.com/docs/assistant/swagger-ui.html) loaded successfully.
+## Contents
 
-The live endpoint smoke suite passed **18/18 checks** against production. It checked API-key rejection, urgency counts, correlation IDs, request validation, error privacy, assistant abstention and report ordering. A bounded burst of 25 authenticated GET requests at concurrency 5 returned HTTP 200; observed p50 was 230 ms and p95 was 682 ms. This small sample does not measure capacity or establish an SLA. The suite's invalid registration request was rejected with HTTP 400 and did not create a visit.
+- [Get started locally](#get-started-locally)
+- [Services and architecture](#services-and-architecture)
+- [API reference](#api-reference)
+- [Verify changes](#verify-changes)
+- [Production status](#production-status)
+- [Deployment and secrets](#deployment-and-secrets)
+- [Repository map](#repository-map)
+- [Project documents](#project-documents)
 
-The source repository is [private on GitHub](https://github.com/andreseagle1927/ceiba2-vidacruz-platform), branch `main`. Commit [`1d535cd`](https://github.com/andreseagle1927/ceiba2-vidacruz-platform/commit/1d535cd43a6a38626c02b3c921bea87911b6539c) is the latest push. [GitHub Actions run 2](https://github.com/andreseagle1927/ceiba2-vidacruz-platform/actions/runs/51435780430) passed Terraform validation, Java verification, alert receiver tests and PostgreSQL/Kafka/Redis integration tests.
+## Get started locally
 
-**Deployment provenance:** the live application is responding, but its Kubernetes image references are mutable `latest` tags and do not record a source commit. This verification checked the live service; it did not redeploy production. The currently running images therefore have not been proven to correspond exactly to the latest GitHub commit. Add immutable image tags or digests and record the source SHA during deployment to establish that link.
+### Requirements
 
-**Operational limits:** this is a live single-node deployment, not a highly available or clinically certified service. A host loss can affect the applications, Vault and local persistent volumes. The smoke burst is not a load or soak test, and PostgreSQL/Kafka production outage recovery and full retry-to-DLT behavior remain unverified. See [test-validations.md](test-validations.md) and [deploy/vault/README.md](deploy/vault/README.md) for evidence and recovery limits.
+- Docker Engine with Docker Compose v2
+- Java 21 to run Maven commands
+- Node.js and npm to run alert receiver checks
 
-## Run locally
+### Start the local stack
 
-Install Docker Engine with Compose v2. Copy `.env.example` to `.env`, replace the API key and database password placeholders, and configure an OpenRouter key if provider-backed answers are wanted. Then run
+Copy the example environment file and replace the API key and database password placeholders. The optional OpenRouter settings are disabled by default.
 
 ```sh
 cp .env.example .env
-docker compose up --build -d
 ```
 
-The APIs use host ports 18080 (Triage) and 18081 (Assistant), and the local alert receiver uses 18090. Build and unit tests run with `./mvnw test`; all dependency-backed integration suites run with `./tests/run-compose-integration.sh`. Alert receiver tests run with `cd alert-receiver && npm ci && npm test`. HTTP acceptance checks for Postman are documented in [postman/README.md](postman/README.md).
-
-Register an exercise patient
+Start PostgreSQL, Kafka, Redis, Triage, Assistant, and the alert receiver:
 
 ```sh
-curl -i http://localhost:18080/triage/pacientes \
-  -H 'X-API-Key: local-dev-key' -H 'Content-Type: application/json' \
-  -d '{"nombreCompleto":"Caso Uno","edad":40,"frecuenciaCardiaca":130,"presionSistolica":180,"presionDiastolica":110,"spo2":97,"temperatura":36.8,"dolor":8,"gcs":15,"quejaPrincipal":"Dolor torácico"}'
+docker compose up --build -d
+docker compose ps
 ```
 
-Implemented features include validation and RN-01 classification, persisted registration and lookup, valid lifecycle transitions, append-only audit inserts, registration/transition/escalation outbox records, periodic SLA escalation, Kafka publication, Kafka-to-Redis active visit counts, an OpenAI-compatible protocol-section selector with a Resilience4j circuit breaker, API key filters, actuator health, and an hourly PostgreSQL SQL report. The report accepts offset timestamps in `desde` and `hasta`.
+Local endpoints:
 
-## Architecture
+| Service | URL |
+| --- | --- |
+| Triage API | `http://localhost:18080` |
+| Assistant API | `http://localhost:18081` |
+| Alert receiver | `http://localhost:18090` |
+| PostgreSQL | `localhost:5432` |
+| Kafka | `localhost:9094` |
+| Redis | `localhost:6379` |
+
+Check API health and the protected urgency-count route. The key comes from your local `.env`; do not use the example placeholder as a shared or production credential.
+
+```sh
+curl -i http://localhost:18080/actuator/health
+curl -i http://localhost:18081/actuator/health
+```
+
+Business endpoints require the `X-API-Key` configured by `APP_API_KEY`. For example, after loading `.env` into your current shell:
+
+```sh
+set -a
+. ./.env
+set +a
+curl -i http://localhost:18081/asistente/estado-urgencias \
+  -H "X-API-Key: ${APP_API_KEY}"
+```
+
+The shared `.env` file is ignored by Git. Never commit production credentials or real patient information.
+
+## Services and architecture
 
 ```mermaid
 flowchart LR
   Client --> T[Triage WebFlux]
-  T -->|R2DBC| DB[(PostgreSQL)]
-  T -->|outbox publisher| K[Kafka triaje.eventos]
-  Client --> A[Assistant WebFlux]
-  K -->|Kafka consumer| A
-  A -->|versioned projection| R[(Redis)]
-  A -->|evidence-constrained protocol lookup| L[OpenAI-compatible LLM]
-  K -->|escalation consumer| W[Alert receiver]
+  T -->|transaction| DB[(PostgreSQL)]
+  T -->|outbox publisher| K[Kafka: triaje.eventos]
+  K -->|versioned events| A[Assistant WebFlux]
+  A -->|urgency projection| R[(Redis)]
+  Client --> A
+  A -->|grounded protocol answer| L[Optional OpenRouter model]
+  K -->|escalations| W[Alert receiver]
   W --> R
 ```
 
-The requirement-level design is in [spec.md](spec.md). Architecture decisions are recorded in [ADR-0001](docs/adr/0001-service-boundaries-and-storage.md), [ADR-0002](docs/adr/0002-grounded-protocol-assistant.md), and [ADR-0003](docs/adr/0003-escalation-alert-delivery.md). Triage uses a PostgreSQL transactional outbox and Kafka; Assistant uses a Redis projection. The protocol assistant retrieves from the seven-section corpus and returns exact selected section text with citations.
+| Component | Responsibility |
+| --- | --- |
+| Triage | Validates patient registration, classifies urgency, manages visit state, records audit history, emits events, and serves the hourly operational report. |
+| PostgreSQL | Stores visits, append-only audit records, and the transactional outbox. |
+| Kafka | Delivers versioned visit events to independent consumers. |
+| Assistant | Serves urgency counts from the Redis projection and answers supported protocol questions with retrieved source text. |
+| Redis | Stores the versioned active-visit projection and alert receiver idempotency state. |
+| Alert receiver | Authenticates escalation webhooks and deduplicates delivery by event ID. |
+| Vault (production) | Supplies application credentials through Kubernetes authentication and scoped read policies. |
 
-## Delivery status and remaining requirements
+The outbox makes database changes and event publication durable across process restarts. Consumers use event versions and stable IDs to make replay safe. The assistant grounds answers in the bundled seven-section protocol corpus; the optional language model selects eligible sections, and the service returns corpus text rather than generated clinical prose.
 
-The local Compose stack and isolated integration runner have been verified. Tests cover classification, missing fields, lifecycle transitions, report query, outbox lease/retry, SLA escalation, Kafka-to-Redis counts, stale-event idempotency, all seven corpus sections, unsupported questions, exact citation extraction, and provider-unavailable behavior. Live local smoke checks with the free provider returned exact cited corpus sections for three supported questions and abstained for an unsupported diabetes question. Custom Micrometer metrics expose classification and escalation counts, alert retries and dead letters, LLM outcome timers and breaker state, and oldest outbox age.
+## API reference
 
-Architecture rules run as ArchUnit tests in both Java services. `./mvnw verify` also writes per-service JaCoCo HTML and XML reports under each module's `target/site/jacoco/`. To enable SonarQube analysis in GitHub Actions, configure repository variables `SONAR_HOST_URL` and `SONAR_PROJECT_KEY` and secret `SONAR_TOKEN`; analysis runs on pushes after the JaCoCo reports are generated. A Sonar server/project is required for a remote quality gate.
+All business routes require `X-API-Key`.
 
-The Hetzner single-node Kubernetes deployment runs behind HTTPS at `https://vidacruz.adrenocromo.com`. Based on the evaluator guidance the project owner relayed, Hetzner is accepted as the deployment provider, so Azure is not a release gate. Azure AKS and ACR Terraform is included as an optional path but cannot be applied until Azure account signup and subscription access succeed. The account signup returned a tenant/application access error, described in [the Azure runbook](deploy/azure/README.md). Remaining work for a production-quality service includes recurring off-host backup synchronization, multi-node/node-loss recovery, broader load and failure-injection coverage, and stronger identity and authorization than the current shared API key. The application is a challenge implementation, not a clinically certified system. The Redis projection and alert storage still need a tested full disaster-recovery procedure.
+| Operation | Local route | Description |
+| --- | --- | --- |
+| Register visit | `POST /triage/pacientes` | Validate and register a visit. |
+| Read visit | `GET /triage/pacientes/{id}` | Read the visit and lifecycle state. |
+| Change state | `PATCH /triage/pacientes/{id}/estado` | Transition a visit through its allowed lifecycle. |
+| Operations report | `GET /triage/reportes/operacion?desde=...&hasta=...` | Return hourly counts and consultation wait statistics. |
+| Urgency counts | `GET /asistente/estado-urgencias` | Return the five urgency-level counts. |
+| Protocol question | `POST /asistente/consulta` | Return matching protocol sections or abstain when unsupported. |
 
-See [test-validations.md](test-validations.md) for verified checks and remaining acceptance coverage, [plan.md](plan.md) for delivery status, [deploy/azure/README.md](deploy/azure/README.md) for Azure AKS and ACR Terraform, and [deploy/aws/README.md](deploy/aws/README.md) for the optional AWS EKS path.
+The service UIs include request and response schemas and an **Authorize** control for `X-API-Key`:
 
-## Integration tests
+- Production: [Triage Swagger](https://vidacruz.adrenocromo.com/docs/triage/swagger-ui.html) · [Assistant Swagger](https://vidacruz.adrenocromo.com/docs/assistant/swagger-ui.html)
+- Local: [Triage Swagger](http://localhost:18080/docs/triage/swagger-ui.html) · [Assistant Swagger](http://localhost:18081/docs/assistant/swagger-ui.html)
+- Shared OpenAPI contract: [`api/openapi.yaml`](api/openapi.yaml)
+- Postman collection and setup: [`postman/README.md`](postman/README.md)
 
-The integration runner starts a separate PostgreSQL, Kafka and Redis stack on isolated host ports, reads the rendered Compose database password into the Maven process without printing it, and removes only that test stack when the run ends. It does not share database rows or Kafka claims with the development services.
+Swagger pages are public. The business routes remain protected.
 
-```sh
-./tests/run-compose-integration.sh
-```
+## Verify changes
 
-The integration suites remain skipped during a plain `./mvnw test`. The runner sets `CEIBA_COMPOSE_INTEGRATION=true` and uses separate PostgreSQL, Kafka and Redis ports for deterministic execution.
-To run one service's integration suite independently, set `CEIBA_TEST_MODULE`, for example `CEIBA_TEST_MODULE=assistant-service ./tests/run-compose-integration.sh`.
+| Check | Command | Recent result |
+| --- | --- | --- |
+| Java unit/regression verification | `./mvnw clean verify` | 90 tests passed; 12 environment-dependent integration cases skipped. |
+| Java dependency-backed integration | `./tests/run-compose-integration.sh` | 90 passed, no failures or skips, against disposable PostgreSQL, Kafka, and Redis. |
+| Alert receiver unit tests | `npm test --prefix alert-receiver` | 10 passed. |
+| Alert receiver with real Redis | `bash tests/run-alert-receiver-integration.sh` | 11 checks passed, including outage and recovery. |
+| Full isolated transaction | `bash tests/run-e2e-transaction.sh` | 19 checks passed across the services and dependencies. |
+| Public API smoke checks | `node tests/live-endpoint-smoke.mjs` | Requires `APP_API_KEY`; the recorded production run passed 18 checks. |
 
-To test the alert receiver against disposable real Redis, including outage/recovery and AOF persistence, run `bash tests/run-alert-receiver-integration.sh`. To simulate a complete isolated transaction through PostgreSQL/outbox, Kafka, Redis projection, timed escalation, and alert receiver, run `bash tests/run-e2e-transaction.sh`; it builds the app images, uses dedicated ports 38080–38090 and removes only its Compose stack and volumes at exit. Public endpoint smoke checks are documented in [test-validations.md](test-validations.md) and can be run with `node tests/live-endpoint-smoke.mjs`.
+The integration and end-to-end runners use disposable stacks and remove their containers, networks, and volumes at exit. They do not use production dependencies. The public smoke suite sends a deliberately invalid registration request that should be rejected before persistence; it also makes GET requests. Review [`test-validations.md`](test-validations.md) for coverage details, dates, and remaining tests.
 
+The private GitHub repository is [andreseagle1927/ceiba2-vidacruz-platform](https://github.com/andreseagle1927/ceiba2-vidacruz-platform). The latest implementation verification passed in [GitHub Actions run 2](https://github.com/andreseagle1927/ceiba2-vidacruz-platform/actions/runs/51435780430), including Terraform validation, Java, receiver, and dependency-backed integration checks. SonarQube runs only when its repository settings and secret are configured.
 
-## Kubernetes deployment
+## Production status
 
-`deploy/k8s` contains a single-node local development stack with PostgreSQL, Kafka, Redis, both APIs, and a local alert receiver. After creating `.env`, run `./deploy/k8s/deploy-local.sh`. It builds and loads images into kind, creates a Kubernetes Secret without printing its data, applies resources, then waits for rollouts. Access APIs with port forwarding
+Last checked **2026-12-23**:
 
-```sh
-kubectl -n vidacruz port-forward service/triage 18080:8080
-kubectl -n vidacruz port-forward service/assistant 18081:8081
-```
+- Public root returned HTTP 200. Triage and Assistant Swagger UIs loaded successfully.
+- All six application/data pods were `1/1 Running`; Vault was also `1/1 Running`.
+- Public API smoke suite: **18/18 passed**. Authentication rejection, urgency counts, correlation IDs, invalid inputs, safe error responses, assistant abstention, and report behavior were checked.
+- Bounded read observation: 25 authenticated Assistant GETs at concurrency 5, all HTTP 200; p50 230 ms, p95 682 ms. This is a small sample, not a capacity test or SLA.
+- The synthetic invalid registration request returned HTTP 400 and did not create a visit.
 
-The app images use local image tags. For AKS, push them to Azure Container Registry and update `deploy/k8s/apps.yaml` to use those registry-qualified tags. The included Kafka, Redis and PostgreSQL manifests are single-replica development configurations. Each now requests a persistent volume (Kafka 5 GiB, Redis 1 GiB, PostgreSQL 2 GiB) from the cluster default storage class. This protects pod-restart recovery on the single node; it does not provide node-loss protection, backups, replication, or production-grade availability.
+The running Kubernetes deployments use mutable `latest` image references. Production was checked but not redeployed during the verification above, and the live images are not stamped with a source commit. The latest GitHub source commit therefore is not proven to be the exact source running in production. Use immutable image digests and record the source SHA during deployment to establish provenance.
 
-The Hetzner single-node cluster is deployed in namespace `vidacruz`. Its PostgreSQL, Kafka and Redis PVCs are bound to `csi-rawfile-default`. This is a development deployment; the single node and local rawfile volumes do not protect against host loss.
+This is a live single-node deployment, not a highly available or clinically certified service. Node-loss recovery, production PostgreSQL/Kafka outage recovery, full Kafka retry-to-DLT behavior, high-volume load, and long soak testing remain unverified. A shared API key is the current business-route authentication mechanism.
 
-To deploy the application onto the configured Hetzner Kubernetes cluster, transfer the project source without `.env` and run `./deploy/k8s/deploy-hetzner.sh` on the host. The script builds images directly from their Dockerfiles, imports them into the Kubernetes containerd store, applies namespace-scoped resources, and waits for rollouts. Production credentials are read from Vault; they are not needed to build images. Keep `.env` private and do not commit it. The server edge is Nginx because ports 80 and 443 are already owned by the host Nginx service. Install the HTTPS proxy with `./deploy/k8s/deploy-edge-hetzner.sh` on the server after transferring the tree. It routes `/triage/` and `/asistente/` to the cluster services and redirects HTTP to HTTPS. The public domain is `https://vidacruz.adrenocromo.com`; business routes require `X-API-Key`. This is host-level TLS proxying, not a Kubernetes Ingress controller.
+## Deployment and secrets
 
+- **Hetzner Kubernetes:** current live host. Application manifests are in [`deploy/k8s`](deploy/k8s); the host deployment script is [`deploy/k8s/deploy-hetzner.sh`](deploy/k8s/deploy-hetzner.sh). The server uses Nginx for public TLS and routing; this is not a Kubernetes Ingress controller.
+- **Vault:** active on Hetzner for service credentials. See [`deploy/vault/README.md`](deploy/vault/README.md) for authentication, policies, and recovery procedure. Vault and Kubernetes are single-node; off-host Vault snapshot recovery remains open.
+- **Azure:** optional AKS and ACR Terraform. No Azure resources were provisioned because the account did not have an accessible subscription. See [`deploy/azure/README.md`](deploy/azure/README.md).
+- **AWS:** optional EKS Terraform and a local emulator. No AWS cluster or cloud resources were provisioned. See [`deploy/aws/README.md`](deploy/aws/README.md).
 
-### Hetzner runtime evidence (2026-12-23)
+For local development, keep secrets in the ignored `.env`. Production services read credentials from Vault. Do not add `.env`, Terraform state, private keys, recovery shares, or patient records to Git.
 
-- All six workloads were Ready after deployment. PVCs `data-postgres-0` (2 GiB), `data-kafka-0` (5 GiB), and `data-redis-0` (1 GiB) were Bound.
-- Kafka retained its existing KRaft data during migration. A synthetic probe record and a Redis key survived deleting and recreating their pods. The probe key was removed after verification.
-- HTTPS redirect, the public API root, unauthenticated 401 responses, authenticated assistant status (200), and authenticated operations report (200) were verified through the domain.
-- DNS is proxied by Cloudflare. The origin certificate was provisioned with Certbot and the host Nginx config is in `deploy/nginx/vidacruz.conf`.
-- No node-loss recovery, multi-node failover, Kubernetes Ingress-controller, Azure deployment, or full clinical validation was performed. PostgreSQL pod restart and isolated backup restore were verified separately below.
+PostgreSQL local backup and restore checks are recorded in [`test-validations.md`](test-validations.md). Recurring off-host backup transfer and rehearsed host-loss recovery are still outstanding.
 
+## Repository map
 
-### PostgreSQL backup and restore
+| Path | Contents |
+| --- | --- |
+| `triage-service/` | Triage API, persistence, outbox, reporting, and tests. |
+| `assistant-service/` | Assistant API, event projection, protocol retrieval, and tests. |
+| `alert-receiver/` | Authenticated, idempotent webhook receiver. |
+| `api/` | Versioned OpenAPI contract. |
+| `deploy/` | Kubernetes, Vault, Nginx, backup, Azure, and AWS deployment assets. |
+| `tests/` | Live smoke checks and disposable integration/E2E runners. |
+| `docs/` | Architecture decisions, repository structure, and cleanup record. |
 
-On Hetzner, `deploy/k8s/backup-postgres-hetzner.sh` streams a PostgreSQL custom-format dump directly from the pod, validates the archive with `pg_restore --list`, writes it with mode `0600` under `/home/andres/backups/vidacruz/postgres`, and removes backups older than 14 days. `deploy/systemd/vidacruz-postgres-backup.timer` schedules this daily at 02:30 UTC with up to 15 minutes of delay. The timer was run successfully through systemd, and its archive was restored to an isolated database with matching row counts for visits, audit, and outbox. These host-local backups help with database-level mistakes but do not survive loss of the Hetzner host. One off-host copy was downloaded and SHA-256 matched the server archive. This is a one-time off-host recovery point; daily upload is not active because the server has no configured Drive OAuth client. The backup script supports recurring upload when `VIDACRUZ_BACKUP_REMOTE` and a private rclone configuration are installed through `/etc/vidacruz/backup.env` and `/home/andres/.config/rclone/rclone.conf`.
+## Project documents
 
-To inspect a dump without replacing production, restore it to a temporary database using `pg_restore -U triage --no-owner -d vidacruz_restore_check -`. For disaster recovery into `triage`, pause Triage and Assistant first, take a current dump if the database is readable, and restore the selected archive with `pg_restore --clean --if-exists --no-owner -U triage -d triage -`; then verify records and restart the applications. The production restore command is destructive and must be used only during an intentional recovery.
-
-## API reference and secrets
-
-The versioned combined contract is [api/openapi.yaml](api/openapi.yaml). Each service has a generated interactive Swagger UI and an OpenAPI JSON document. The public paths are `https://vidacruz.adrenocromo.com/docs/triage/swagger-ui.html` and `https://vidacruz.adrenocromo.com/docs/assistant/swagger-ui.html`; local Compose uses `http://localhost:18080/docs/triage/swagger-ui.html` and `http://localhost:18081/docs/assistant/swagger-ui.html`. Use **Authorize** and enter the `X-API-Key`; docs pages are public while business endpoints still require the key. The public routes were deployed and checked on Hetzner on 2026-12-23.
-
-Repository layout and boundary guidance are in [docs/repo-structure.md](docs/repo-structure.md); the 2026-12-23 cleanup decisions are recorded in [docs/repo-cleanup-2026-12-23.md](docs/repo-cleanup-2026-12-23.md). HashiCorp Vault is active on Hetzner with TLS, Raft PVCs, Kubernetes service-account auth, scoped read policies, and audit logging. Triage, Assistant, the alert receiver, and the PostgreSQL initializer have been restarted and verified while the former Kubernetes credential Secret was absent. The remote project `.env` copies were removed; the local `.env` contains development-only values. Operations and recovery limits are documented in [deploy/vault/README.md](deploy/vault/README.md).
+- [`spec.md`](spec.md) — requirements and acceptance behavior.
+- [`plan.md`](plan.md) — implementation status and open release work.
+- [`test-validations.md`](test-validations.md) — test evidence and known gaps.
+- [`docs/repo-structure.md`](docs/repo-structure.md) — module boundaries and repository guidance.
+- [`docs/adr/`](docs/adr/) — architecture decisions.
+- [`deploy/vault/README.md`](deploy/vault/README.md) — production Vault operations.
