@@ -16,14 +16,7 @@ fi
 docker compose build triage assistant alert-receiver
 kind load docker-image ceiba2-triage:latest ceiba2-assistant:latest ceiba2-alert-receiver:latest --name ceiba2
 kubectl apply -f deploy/k8s/namespace.yaml
-secret_env=$(mktemp)
-trap 'rm -f "$secret_env"' EXIT
-awk -F= '$1 ~ /^(LLM_API_KEY|LLM_BASE_URL|LLM_MODEL)$/ {print}' .env > "$secret_env"
-kubectl -n vidacruz create secret generic vidacruz-secrets \
-  --from-env-file="$secret_env" \
-  --from-literal="APP_API_KEY=${APP_API_KEY:-local-dev-key}" \
-  --from-literal="DB_PASSWORD=${DB_PASSWORD:-triage}" \
-  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n vidacruz create secret generic vidacruz-secrets --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f deploy/k8s/platform.yaml
 kubectl apply -f deploy/k8s/apps.yaml
 kubectl -n vidacruz rollout status statefulset/postgres --timeout=180s
