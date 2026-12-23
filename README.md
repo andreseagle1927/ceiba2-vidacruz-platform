@@ -81,3 +81,10 @@ To deploy the same version onto the configured SSH server's Kubernetes cluster, 
 - HTTPS redirect, the public API root, unauthenticated 401 responses, authenticated assistant status (200), and authenticated operations report (200) were verified through the domain.
 - DNS is proxied by Cloudflare. The origin certificate was provisioned with Certbot and the host Nginx config is in `deploy/nginx/vidacruz.conf`.
 - No node-loss, backup restore, multi-node failover, PostgreSQL restart, Kubernetes Ingress-controller, Azure deployment, or full clinical validation was performed.
+
+
+### PostgreSQL backup and restore
+
+On Hetzner, `deploy/k8s/backup-postgres-hetzner.sh` streams a PostgreSQL custom-format dump directly from the pod, validates the archive with `pg_restore --list`, writes it with mode `0600` under `/home/andres/backups/vidacruz/postgres`, and removes backups older than 14 days. `deploy/systemd/vidacruz-postgres-backup.timer` schedules this daily at 02:30 UTC with up to 15 minutes of delay. The timer was run successfully through systemd, and its archive was restored to an isolated database with matching row counts for visits, audit, and outbox. These host-local backups help with database-level mistakes but do not survive loss of the Hetzner host. Configure and test an off-host encrypted destination before treating recovery as complete.
+
+To inspect a dump without replacing production, restore it to a temporary database using `pg_restore -U triage --no-owner -d vidacruz_restore_check -`. For disaster recovery into `triage`, pause Triage and Assistant first, take a current dump if the database is readable, and restore the selected archive with `pg_restore --clean --if-exists --no-owner -U triage -d triage -`; then verify records and restart the applications. The production restore command is destructive and must be used only during an intentional recovery.

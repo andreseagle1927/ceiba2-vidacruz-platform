@@ -1,0 +1,14 @@
+[Unit]
+Description=Back up VidaCruz PostgreSQL to the Hetzner host
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=andres
+Group=andres
+WorkingDirectory=/home/andres/CEIBA2-k8s-deploy
+ExecStart=/home/andres/CEIBA2-k8s-deploy/deploy/k8s/backup-postgres-hetzner.sh
+UMask=0077
+ProtectSystem=full
+ReadWritePaths=/home/andres/backups/vidacruz/postgres
