@@ -16,7 +16,7 @@ trap cleanup EXIT
 ready=false
 for _ in $(seq 1 60); do
   if "${compose[@]}" exec -T postgres pg_isready -U triage >/dev/null 2>&1 \
-      && "${compose[@]}" exec -T redis redis-cli ping 2>/dev/null | rg -q '^PONG$' \
+      && "${compose[@]}" exec -T redis redis-cli ping 2>/dev/null | grep -qx 'PONG' \
       && "${compose[@]}" exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1; then
     ready=true
     break
