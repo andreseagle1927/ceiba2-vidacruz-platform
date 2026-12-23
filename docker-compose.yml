@@ -28,6 +28,7 @@ services:
     image: redis:7-alpine
     ports: ["6379:6379"]
   triage:
+    image: ceiba2-triage:latest
     build:
       context: .
       dockerfile: triage-service/Dockerfile
@@ -43,6 +44,7 @@ services:
       kafka:
         condition: service_started
   assistant:
+    image: ceiba2-assistant:latest
     build:
       context: .
       dockerfile: assistant-service/Dockerfile
@@ -56,6 +58,7 @@ services:
       REDIS_HOST: redis
     depends_on: [kafka, redis]
   alert-receiver:
+    image: ceiba2-alert-receiver:latest
     build:
       context: alert-receiver
       dockerfile: Dockerfile
