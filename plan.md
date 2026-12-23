@@ -1,11 +1,13 @@
 # Three-day implementation plan
 
-The challenge allows three days. This is a proposed sequence of working commits, with acceptance gates from [test-validations.md](test-validations.md). All implementation tasks are pending. Use the [specification](spec.md) for contracts and [README](README.md) for architecture decisions.
+The challenge allows three days. This is a proposed sequence of working commits, with acceptance gates from [test-validations.md](test-validations.md). Status was updated after the Hetzner Kubernetes rollout on 2026-12-23; unchecked items remain open. Use the [specification](spec.md) for contracts and [README](README.md) for architecture decisions.
 
 ## Day 1 · Deploy a thin slice and complete visit handling
 
 - [ ] **Bootstrap** — Check GitHub evaluator access, Azure subscription, AKS capacity, registry permissions, DNS/TLS, provider access and a test receiver early. Record blockers. Create Maven wrapper, Java 21 modules, CI verification, dependency rules, configuration validation and secret exclusions.
 - [ ] **Runnable skeleton** — Build both images. Compose PostgreSQL, Kafka, Redis, topic initialization, receiver and services with health checks. Add AKS Deployments, Services, probes, resource limits, Secret references and ingress. Test routing to both skeletons before expanding functionality.
+- [x] **Kafka and Redis pod-restart persistence** — Both workloads use bound PVCs on the Hetzner single-node cluster. A synthetic Kafka topic record and Redis key survived pod deletion and recreation. PostgreSQL already has a bound 2 GiB PVC, but its restart recovery was not re-tested during this step. This does not cover node loss or backups.
+- [x] **HTTPS edge routing** — Host Nginx routes the authenticated Triage and Assistant APIs on `vidacruz.adrenocromo.com`, redirects HTTP to HTTPS, and uses an automatically renewable Certbot certificate. This is a host proxy, not a Kubernetes Ingress controller.
 - [ ] **Registration** — Implement value objects and ordered classification against T01–T02. Add migrations for visits, audit and outbox with indexes and runtime permissions. Wire API keys, correlation, error mapping and transactional registration through WebFlux and R2DBC.
 - [ ] **Lifecycle** — Implement GET and PATCH, locking, first consultation, audit and event snapshots. Add an outbox relay and freeze JSON fixtures for all four event types.
 

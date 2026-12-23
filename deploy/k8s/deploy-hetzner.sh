@@ -16,7 +16,7 @@ done
 "${KUBECTL[@]}" -n vidacruz create secret generic vidacruz-secrets --from-env-file=.env --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f -
 "${KUBECTL[@]}" apply -f deploy/k8s/platform.yaml
 "${KUBECTL[@]}" apply -f deploy/k8s/apps.yaml
-for resource in statefulset/postgres statefulset/kafka deployment/redis deployment/alert-receiver deployment/triage deployment/assistant; do
+for resource in statefulset/postgres statefulset/kafka statefulset/redis deployment/alert-receiver deployment/triage deployment/assistant; do
   "${KUBECTL[@]}" -n vidacruz rollout status "$resource" --timeout=240s
 done
 "${KUBECTL[@]}" -n vidacruz get pods,services -o wide

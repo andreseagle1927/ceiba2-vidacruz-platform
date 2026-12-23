@@ -48,11 +48,12 @@ spec:
   ports: [{port: 6379, targetPort: 6379}]
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: redis
   namespace: vidacruz
 spec:
+  serviceName: redis
   replicas: 1
   selector:
     matchLabels: {app: redis}
@@ -60,12 +61,24 @@ spec:
     metadata:
       labels: {app: redis}
     spec:
+      initContainers:
+        - name: prepare-data-directory
+          image: busybox:1.36
+          command: ["sh", "-c", "chown -R 999:999 /data"]
+          securityContext: {runAsUser: 0}
+          volumeMounts: [{name: data, mountPath: /data}]
       containers:
         - name: redis
           image: redis:7-alpine
           args: ["redis-server", "--appendonly", "yes"]
           ports: [{containerPort: 6379}]
           readinessProbe: {tcpSocket: {port: 6379}, initialDelaySeconds: 3, periodSeconds: 5}
+          volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
 ---
 apiVersion: v1
 kind: Service
@@ -92,6 +105,12 @@ spec:
     metadata:
       labels: {app: kafka}
     spec:
+      initContainers:
+        - name: prepare-data-directory
+          image: busybox:1.36
+          command: ["sh", "-c", "mkdir -p /tmp/kafka-logs/kafka-data && find /tmp/kafka-logs -mindepth 1 -maxdepth 1 ! -name lost+found ! -name kafka-data -exec mv {} /tmp/kafka-logs/kafka-data/ \\; && if [ -d /tmp/kafka-logs/kafka-data/kafka-logs ]; then find /tmp/kafka-logs/kafka-data -mindepth 1 -maxdepth 1 ! -name kafka-logs -exec rm -rf {} + && find /tmp/kafka-logs/kafka-data/kafka-logs -mindepth 1 -maxdepth 1 -exec mv {} /tmp/kafka-logs/kafka-data/ \\; && rmdir /tmp/kafka-logs/kafka-data/kafka-logs; fi && chown -R 1000:1000 /tmp/kafka-logs/kafka-data"]
+          securityContext: {runAsUser: 0}
+          volumeMounts: [{name: data, mountPath: /tmp/kafka-logs}]
       containers:
         - name: kafka
           image: apache/kafka:3.9.0
@@ -106,7 +125,14 @@ spec:
             - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1"}
             - {name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1"}
             - {name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1"}
+            - {name: KAFKA_LOG_DIRS, value: /tmp/kafka-logs/kafka-data}
+          volumeMounts: [{name: data, mountPath: /tmp/kafka-logs}]
           readinessProbe: {tcpSocket: {port: 9092}, initialDelaySeconds: 20, periodSeconds: 10}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}
 ---
 apiVersion: apps/v1
 kind: Deployment

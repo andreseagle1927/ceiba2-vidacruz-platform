@@ -67,8 +67,17 @@ kubectl -n vidacruz port-forward service/triage 18080:8080
 kubectl -n vidacruz port-forward service/assistant 18081:8081
 ```
 
-The app images use local image tags. For AKS, push them to Azure Container Registry and update `deploy/k8s/apps.yaml` to use those registry-qualified tags. The included Kafka, Redis and PostgreSQL manifests are single-replica development configurations. They need managed, durable services and appropriate networking/storage before production use.
+The app images use local image tags. For AKS, push them to Azure Container Registry and update `deploy/k8s/apps.yaml` to use those registry-qualified tags. The included Kafka, Redis and PostgreSQL manifests are single-replica development configurations. Each now requests a persistent volume (Kafka 5 GiB, Redis 1 GiB, PostgreSQL 2 GiB) from the cluster default storage class. This protects pod-restart recovery on the single node; it does not provide node-loss protection, backups, replication, or production-grade availability.
 
-The current development host has no Kubernetes context and its rootless Docker systemd user service reports `Delegate=no`. Kind refuses to start until an administrator enables `Delegate=yes` for the user service. This session has no noninteractive sudo access, so the manifest was schema-validated but could not be applied to a cluster. An AKS deployment also needs an Azure subscription, ACR and kubeconfig with deploy rights.
+The Hetzner single-node cluster is deployed in namespace `vidacruz`. Its PostgreSQL, Kafka and Redis PVCs are bound to `csi-rawfile-default`. This is a development deployment; the single node and local rawfile volumes do not protect against host loss.
 
-To deploy the same version onto the configured SSH server's Kubernetes cluster, transfer the committed tree and private `.env` over SSH, then run `./deploy/k8s/deploy-hetzner.sh` on that host. The script builds with rootful Docker, imports images into the Kubernetes containerd store, applies the namespace-scoped resources and waits for rollouts. Keep `.env` private and do not commit it.
+To deploy the same version onto the configured SSH server's Kubernetes cluster, transfer the committed tree and private `.env` over SSH, then run `./deploy/k8s/deploy-hetzner.sh` on that host. The script builds with rootful Docker, imports images into the Kubernetes containerd store, applies the namespace-scoped resources and waits for rollouts. Keep `.env` private and do not commit it. The server edge is Nginx because ports 80 and 443 are already owned by the host Nginx service. Install the HTTPS proxy with `./deploy/k8s/deploy-edge-hetzner.sh` on the server after transferring the tree. It routes `/triage/` and `/asistente/` to the cluster services and redirects HTTP to HTTPS. The public domain is `https://vidacruz.adrenocromo.com`; business routes require `X-API-Key`. This is host-level TLS proxying, not a Kubernetes Ingress controller.
+
+
+### Hetzner runtime evidence (2026-12-23)
+
+- All six workloads were Ready after deployment. PVCs `data-postgres-0` (2 GiB), `data-kafka-0` (5 GiB), and `data-redis-0` (1 GiB) were Bound.
+- Kafka retained its existing KRaft data during migration. A synthetic probe record and a Redis key survived deleting and recreating their pods. The probe key was removed after verification.
+- HTTPS redirect, the public API root, unauthenticated 401 responses, authenticated assistant status (200), and authenticated operations report (200) were verified through the domain.
+- DNS is proxied by Cloudflare. The origin certificate was provisioned with Certbot and the host Nginx config is in `deploy/nginx/vidacruz.conf`.
+- No node-loss, backup restore, multi-node failover, PostgreSQL restart, Kubernetes Ingress-controller, Azure deployment, or full clinical validation was performed.

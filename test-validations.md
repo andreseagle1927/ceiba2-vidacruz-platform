@@ -1,6 +1,6 @@
 # Acceptance tests and validation guide
 
-These are planned assertions for the [specification](spec.md). No tests have run against an application. Use synthetic records, a fixed UTC Clock, JUnit 5 parameterized tests, StepVerifier and WebTestClient. Exercise real PostgreSQL, Kafka and Redis with Testcontainers. Use controllable HTTP doubles for the LLM and team receiver. Await asynchronous assertions with deadlines and diagnostics instead of fixed sleeps.
+This file contains planned acceptance assertions for the [specification](spec.md), followed by runtime evidence recorded below. Not every planned assertion has been run. Use synthetic records, a fixed UTC Clock, JUnit 5 parameterized tests, StepVerifier and WebTestClient. Exercise real PostgreSQL, Kafka and Redis with Testcontainers. Use controllable HTTP doubles for the LLM and team receiver. Await asynchronous assertions with deadlines and diagnostics instead of fixed sleeps.
 
 ## T01 · RF-01, RN-01 and RN-02
 
@@ -86,3 +86,12 @@ Capture one authenticated webhook for a winning escalation and none for other ev
 ## Compose-backed integration suites
 
 `TriageFlowIntegrationTest` and `AssistantFlowIntegrationTest` run against the local Compose dependencies when `CEIBA_COMPOSE_INTEGRATION=true`. They verify registration persistence and audit/outbox rows, valid then invalid transitions, Kafka-to-Redis count changes, stale event idempotency, exact no-protocol abstention and the provider-unavailable response. A clean normal test run skips these environment-dependent suites unless the flag is set.
+
+
+## Hetzner Kubernetes runtime checks · 2026-12-23
+
+- **PVC binding:** Passed. PostgreSQL 2 GiB, Kafka 5 GiB, and Redis 1 GiB PVCs were Bound in `vidacruz` using `csi-rawfile-default`.
+- **Kafka restart:** Passed. A synthetic `restart-proof` record in `persistence-probe` was produced, the `kafka-0` pod was deleted, and the record was read after the StatefulSet recreated the pod. Existing Kafka KRaft data was copied to the PVC during migration.
+- **Redis restart:** Passed. A synthetic key survived deleting and recreating `redis-0`; the key was removed after verification.
+- **Public HTTPS edge:** Passed. `http://vidacruz.adrenocromo.com/` returned a redirect; HTTPS root returned 200; missing-key API calls returned 401; authenticated Assistant status and operations report returned 200.
+- **Still open:** PostgreSQL pod restart and record recovery; backup and restore; node loss; multi-node availability; ingress-controller behavior; broader T01–T09 acceptance suite.
