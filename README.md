@@ -2,6 +2,18 @@
 
 Two Spring Boot 3.5 / Java 21 WebFlux services. Local Compose starts PostgreSQL, Kafka, Redis, the APIs and an alert receiver. Every business API requires `X-API-Key`; configure `APP_API_KEY` and `DB_PASSWORD` in `.env`. The Assistant uses Spring AI with OpenRouter's free model router. Set `LLM_API_KEY` and `LLM_ENABLED=true` to enable supported protocol questions. With the model disabled, in-corpus questions return 503 and out-of-corpus questions still abstain without contacting a provider.
 
+## Current production status · 2026-12-23
+
+VidaCruz is live at [vidacruz.adrenocromo.com](https://vidacruz.adrenocromo.com). In the latest production check, the Triage, Assistant, alert receiver, PostgreSQL, Kafka and Redis pods were all `1/1 Running`; Vault was also `1/1 Running`. The public root returned HTTP 200, and both [Triage Swagger](https://vidacruz.adrenocromo.com/docs/triage/swagger-ui.html) and [Assistant Swagger](https://vidacruz.adrenocromo.com/docs/assistant/swagger-ui.html) loaded successfully.
+
+The live endpoint smoke suite passed **18/18 checks** against production. It checked API-key rejection, urgency counts, correlation IDs, request validation, error privacy, assistant abstention and report ordering. A bounded burst of 25 authenticated GET requests at concurrency 5 returned HTTP 200; observed p50 was 230 ms and p95 was 682 ms. This small sample does not measure capacity or establish an SLA. The suite's invalid registration request was rejected with HTTP 400 and did not create a visit.
+
+The source repository is [private on GitHub](https://github.com/andreseagle1927/ceiba2-vidacruz-platform), branch `main`. Commit [`1d535cd`](https://github.com/andreseagle1927/ceiba2-vidacruz-platform/commit/1d535cd43a6a38626c02b3c921bea87911b6539c) is the latest push. [GitHub Actions run 2](https://github.com/andreseagle1927/ceiba2-vidacruz-platform/actions/runs/51435780430) passed Terraform validation, Java verification, alert receiver tests and PostgreSQL/Kafka/Redis integration tests.
+
+**Deployment provenance:** the live application is responding, but its Kubernetes image references are mutable `latest` tags and do not record a source commit. This verification checked the live service; it did not redeploy production. The currently running images therefore have not been proven to correspond exactly to the latest GitHub commit. Add immutable image tags or digests and record the source SHA during deployment to establish that link.
+
+**Operational limits:** this is a live single-node deployment, not a highly available or clinically certified service. A host loss can affect the applications, Vault and local persistent volumes. The smoke burst is not a load or soak test, and PostgreSQL/Kafka production outage recovery and full retry-to-DLT behavior remain unverified. See [test-validations.md](test-validations.md) and [deploy/vault/README.md](deploy/vault/README.md) for evidence and recovery limits.
+
 ## Run locally
 
 Install Docker Engine with Compose v2. Copy `.env.example` to `.env`, replace the API key and database password placeholders, and configure an OpenRouter key if provider-backed answers are wanted. Then run
