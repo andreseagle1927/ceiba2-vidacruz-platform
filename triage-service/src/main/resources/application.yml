@@ -3,6 +3,7 @@ server:
 spring:
   application:
     name: triage-service
+  cloud.vault.enabled: false
   r2dbc:
     url: ${DB_URL:r2dbc:postgresql://localhost:5432/triage}
     username: ${DB_USER:triage}
@@ -16,6 +17,9 @@ spring:
 management:
   endpoints.web.exposure.include: health,info,metrics,prometheus
   endpoint.health.probes.enabled: true
+springdoc:
+  api-docs.path: /docs/triage/v3/api-docs
+  swagger-ui.path: /docs/triage/swagger-ui.html
 spring.kafka.bootstrap-servers: ${KAFKA_BOOTSTRAP:kafka:9092}
 spring.kafka.producer.key-serializer: org.apache.kafka.common.serialization.StringSerializer
 spring.kafka.producer.value-serializer: org.apache.kafka.common.serialization.StringSerializer

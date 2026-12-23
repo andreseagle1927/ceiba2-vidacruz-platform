@@ -1,0 +1,65 @@
+global:
+  enabled: true
+  tlsDisable: false
+
+injector:
+  enabled: false
+
+csi:
+  enabled: false
+
+server:
+  enabled: true
+  image:
+    repository: hashicorp/vault
+    tag: 2.2.3
+    pullPolicy: IfNotPresent
+  logLevel: info
+  authDelegator:
+    enabled: false
+  serviceAccount:
+    create: true
+    name: vault
+    serviceDiscovery:
+      enabled: false
+  dataStorage:
+    enabled: true
+    size: 10Gi
+    storageClass: csi-rawfile-default
+    accessMode: ReadWriteOnce
+  auditStorage:
+    enabled: true
+    size: 5Gi
+    storageClass: csi-rawfile-default
+    accessMode: ReadWriteOnce
+  ha:
+    enabled: true
+    replicas: 1
+    apiAddr: https://vault-active.vault.svc:8200
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = true
+        api_addr = "https://vault-active.vault.svc:8200"
+        listener "tcp" {
+          tls_disable = 0
+          address = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_cert_file = "/vault/userconfig/vault-server-tls/tls.crt"
+          tls_key_file = "/vault/userconfig/vault-server-tls/tls.key"
+        }
+        storage "raft" {
+          path = "/vault/data"
+        }
+  extraVolumes:
+    - type: secret
+      name: vault-server-tls
+      path: /vault/userconfig
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

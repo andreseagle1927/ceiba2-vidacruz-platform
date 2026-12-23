@@ -1,3 +1,28 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vidacruz-postgres
+  namespace: vidacruz
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vidacruz-triage
+  namespace: vidacruz
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vidacruz-assistant
+  namespace: vidacruz
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vidacruz-alert-receiver
+  namespace: vidacruz
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -5,27 +30,77 @@ metadata:
   namespace: vidacruz
 spec:
   replicas: 1
-  selector: {matchLabels: {app: triage}}
+  selector:
+    matchLabels:
+      app: triage
   template:
     metadata:
-      labels: {app: triage}
+      labels:
+        app: triage
     spec:
+      serviceAccountName: vidacruz-triage
       containers:
-        - name: triage
-          image: ceiba2-triage:latest
-          imagePullPolicy: IfNotPresent
-          ports: [{name: http, containerPort: 8080}]
-          env:
-            - {name: APP_API_KEY, valueFrom: {secretKeyRef: {name: vidacruz-secrets, key: APP_API_KEY}}}
-            - {name: DB_URL, value: r2dbc:postgresql://postgres:5432/triage}
-            - {name: DB_USER, value: triage}
-            - {name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: vidacruz-secrets, key: DB_PASSWORD}}}
-            - {name: KAFKA_BOOTSTRAP, value: kafka:9092}
-            - {name: ALERT_WEBHOOK_URL, value: http://alert-receiver:8090/alerts}
-          startupProbe: {httpGet: {path: /actuator/health/liveness, port: http}, failureThreshold: 30, periodSeconds: 5}
-          readinessProbe: {httpGet: {path: /actuator/health/readiness, port: http}, periodSeconds: 10}
-          livenessProbe: {httpGet: {path: /actuator/health/liveness, port: http}, periodSeconds: 20}
-          resources: {requests: {cpu: 200m, memory: 384Mi}, limits: {cpu: "1", memory: 768Mi}}
+      - name: triage
+        image: ceiba2-triage:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: DB_URL
+          value: r2dbc:postgresql://postgres:5432/triage
+        - name: DB_USER
+          value: triage
+        - name: KAFKA_BOOTSTRAP
+          value: kafka:9092
+        - name: ALERT_WEBHOOK_URL
+          value: http://alert-receiver:8090/alerts
+        - name: SPRING_PROFILES_ACTIVE
+          value: vault
+        - name: VAULT_ADDR
+          value: https://vault.vault.svc:8200
+        - name: VAULT_ROLE
+          value: vidacruz-triage
+        - name: VAULT_TRUST_STORE
+          value: file:/etc/vidacruz-vault/truststore.p12
+        - name: VAULT_TRUST_STORE_PASSWORD
+          value: vidacruz-public-ca-2026
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: http
+          failureThreshold: 30
+          periodSeconds: 5
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: http
+          periodSeconds: 20
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            cpu: '1'
+            memory: 768Mi
+        volumeMounts:
+        - name: vault-client-trust
+          mountPath: /etc/vidacruz-vault
+          readOnly: true
+      volumes:
+      - name: vault-client-trust
+        secret:
+          secretName: vault-client-trust
+          items:
+          - key: truststore.p12
+            path: truststore.p12
+          - key: vault.crt
+            path: vault.crt
 ---
 apiVersion: v1
 kind: Service
@@ -33,8 +108,12 @@ metadata:
   name: triage
   namespace: vidacruz
 spec:
-  selector: {app: triage}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  selector:
+    app: triage
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -43,28 +122,75 @@ metadata:
   namespace: vidacruz
 spec:
   replicas: 1
-  selector: {matchLabels: {app: assistant}}
+  selector:
+    matchLabels:
+      app: assistant
   template:
     metadata:
-      labels: {app: assistant}
+      labels:
+        app: assistant
     spec:
+      serviceAccountName: vidacruz-assistant
       containers:
-        - name: assistant
-          image: ceiba2-assistant:latest
-          imagePullPolicy: IfNotPresent
-          ports: [{name: http, containerPort: 8081}]
-          env:
-            - {name: APP_API_KEY, valueFrom: {secretKeyRef: {name: vidacruz-secrets, key: APP_API_KEY}}}
-            - {name: LLM_API_KEY, valueFrom: {secretKeyRef: {name: vidacruz-secrets, key: LLM_API_KEY, optional: true}}}
-            - {name: LLM_BASE_URL, valueFrom: {secretKeyRef: {name: vidacruz-secrets, key: LLM_BASE_URL, optional: true}}}
-            - {name: LLM_MODEL, valueFrom: {secretKeyRef: {name: vidacruz-secrets, key: LLM_MODEL, optional: true}}}
-            - {name: KAFKA_BOOTSTRAP, value: kafka:9092}
-            - {name: REDIS_HOST, value: redis}
-            - {name: REDIS_PORT, value: "6379"}
-          startupProbe: {httpGet: {path: /actuator/health/liveness, port: http}, failureThreshold: 30, periodSeconds: 5}
-          readinessProbe: {httpGet: {path: /actuator/health/readiness, port: http}, periodSeconds: 10}
-          livenessProbe: {httpGet: {path: /actuator/health/liveness, port: http}, periodSeconds: 20}
-          resources: {requests: {cpu: 200m, memory: 384Mi}, limits: {cpu: "1", memory: 768Mi}}
+      - name: assistant
+        image: ceiba2-assistant:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8081
+        env:
+        - name: KAFKA_BOOTSTRAP
+          value: kafka:9092
+        - name: REDIS_HOST
+          value: redis
+        - name: REDIS_PORT
+          value: '6379'
+        - name: SPRING_PROFILES_ACTIVE
+          value: vault
+        - name: VAULT_ADDR
+          value: https://vault.vault.svc:8200
+        - name: VAULT_ROLE
+          value: vidacruz-assistant
+        - name: VAULT_TRUST_STORE
+          value: file:/etc/vidacruz-vault/truststore.p12
+        - name: VAULT_TRUST_STORE_PASSWORD
+          value: vidacruz-public-ca-2026
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: http
+          failureThreshold: 30
+          periodSeconds: 5
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: http
+          periodSeconds: 20
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            cpu: '1'
+            memory: 768Mi
+        volumeMounts:
+        - name: vault-client-trust
+          mountPath: /etc/vidacruz-vault
+          readOnly: true
+      volumes:
+      - name: vault-client-trust
+        secret:
+          secretName: vault-client-trust
+          items:
+          - key: truststore.p12
+            path: truststore.p12
+          - key: vault.crt
+            path: vault.crt
 ---
 apiVersion: v1
 kind: Service
@@ -72,5 +198,9 @@ metadata:
   name: assistant
   namespace: vidacruz
 spec:
-  selector: {app: assistant}
-  ports: [{name: http, port: 8081, targetPort: http}]
+  selector:
+    app: assistant
+  ports:
+  - name: http
+    port: 8081
+    targetPort: http

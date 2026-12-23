@@ -1,0 +1,16 @@
+aws_account_id     = "267948233893"
+aws_region         = "us-east-2"
+cluster_name       = "vidacruz-eks"
+kubernetes_version = "1.36"
+
+# Replace with the current public IPv4 address of the AWS CloudShell session
+# or operator workstation, followed by /32. Never set 0.0.0.0/0.
+admin_cidr = "203.0.113.10/32"
+
+node_instance_type = "m7i-flex.large"
+node_disk_gib       = 30
+
+tags = {
+  Owner = "andres"
+  Cost  = "temporary-demo"
+}

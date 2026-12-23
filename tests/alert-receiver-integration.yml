@@ -1,0 +1,24 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
+    volumes:
+      - receiver_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  receiver:
+    build: ../alert-receiver
+    environment:
+      APP_API_KEY: receiver-integration-test-key
+      REDIS_URL: redis://redis:6379
+      PORT: 8090
+    ports: ["28090:8090"]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  receiver_redis_data:

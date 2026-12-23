@@ -141,3 +141,37 @@ test('rejects an oversized request body', async () => {
   assert.equal(response.status, 413);
   assert.equal(response.body.error, 'PAYLOAD_TOO_LARGE');
 });
+
+
+test('Vault bootstrap reads the scoped API key without logging a token or secret', async () => {
+  const calls = [];
+  const key = await require('./vault-bootstrap').loadApiKey({
+    address: 'https://vault.test', role: 'vidacruz-alert-receiver', tokenPath: __filename,
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url, options });
+      if (url.endsWith('/auth/kubernetes/login')) {
+        return { ok: true, async json() { return { auth: { client_token: 'test-vault-token' } }; } };
+      }
+      return { ok: true, async json() { return { data: { data: { APP_API_KEY: 'vault-api-key' } } }; } };
+    }
+  });
+  assert.equal(key, 'vault-api-key');
+  assert.equal(calls[0].url, 'https://vault.test/v1/auth/kubernetes/login');
+  assert.equal(calls[1].url, 'https://vault.test/v1/secret/data/alert-receiver');
+  assert.equal(calls[1].options.headers['X-Vault-Token'], 'test-vault-token');
+  assert.equal(JSON.parse(calls[0].options.body).role, 'vidacruz-alert-receiver');
+});
+
+test('Vault bootstrap fails closed on authentication or missing API key', async () => {
+  const bootstrap = require('./vault-bootstrap');
+  await assert.rejects(bootstrap.loadApiKey({
+    address: 'https://vault.test', role: 'vidacruz-alert-receiver', tokenPath: __filename,
+    fetchImpl: async () => ({ ok: false, status: 403 })
+  }), /Vault authentication failed/);
+  await assert.rejects(bootstrap.loadApiKey({
+    address: 'https://vault.test', role: 'vidacruz-alert-receiver', tokenPath: __filename,
+    fetchImpl: async url => url.endsWith('/login')
+      ? { ok: true, async json() { return { auth: { client_token: 'test' } }; } }
+      : { ok: true, async json() { return { data: { data: {} } }; } }
+  }), /Vault secret has no APP_API_KEY/);
+});

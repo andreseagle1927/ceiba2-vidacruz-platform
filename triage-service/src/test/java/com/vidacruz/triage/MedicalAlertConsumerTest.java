@@ -67,6 +67,18 @@ class MedicalAlertConsumerTest {
         assertThrows(IllegalStateException.class, () -> consumer.receive(escalation("paciente_escalado")));
     }
 
+    @Test
+    void redeliveryAfterTransientServerErrorCanSucceedWithTheSameIdempotencyKey() {
+        status.set(503);
+        String event = escalation("paciente_escalado");
+        assertThrows(IllegalStateException.class, () -> consumer.receive(event));
+        status.set(202);
+        assertDoesNotThrow(() -> consumer.receive(event));
+        assertEquals(2, requests.get());
+        assertEquals("test-key", apiKey.get());
+        assertEquals("event-123", idempotencyKey.get());
+    }
+
     private static String escalation(String type) {
         return "{\"schemaVersion\":1,\"eventId\":\"event-123\",\"pacienteId\":\"patient-123\","
                 + "\"version\":2,\"tipo\":\"" + type + "\",\"nivel\":\"CRITICO\","

@@ -21,6 +21,13 @@ class TriageFlowIntegrationTest {
  @DynamicPropertySource static void properties(DynamicPropertyRegistry r){r.add("spring.r2dbc.url",()->"r2dbc:postgresql://"+System.getenv().getOrDefault("CEIBA_TEST_POSTGRES","localhost:5432")+"/triage");r.add("spring.r2dbc.username",()->"triage");r.add("spring.r2dbc.password",()->System.getenv().getOrDefault("DB_PASSWORD","triage"));r.add("spring.kafka.bootstrap-servers",()->System.getenv().getOrDefault("CEIBA_TEST_KAFKA","localhost:9094"));}
  @Autowired WebTestClient http; @Autowired DatabaseClient db;
  @Autowired VisitRepository visits;
+ @Test void swaggerDocsArePublicButOperationsStillRequireApiKey(){
+  http.get().uri("/docs/triage/swagger-ui.html").exchange().expectStatus().is3xxRedirection()
+          .expectHeader().valueEquals("Location", "/docs/triage/swagger-ui/index.html");
+  http.get().uri("/docs/triage/swagger-ui/index.html").exchange().expectStatus().isOk();
+  http.get().uri("/docs/triage/v3/api-docs").exchange().expectStatus().isOk().expectBody().jsonPath("$.components.securitySchemes.ApiKeyAuth.name").isEqualTo("X-API-Key").jsonPath("$.paths['/triage/pacientes']").exists();
+  http.get().uri("/triage/reportes/operacion?desde=2026-12-22T00:00:00Z&hasta=2026-12-23T00:00:00Z").exchange().expectStatus().isUnauthorized();
+ }
  @Test void rejectsMissingAndFractionalRequiredNumericFieldsAndPropagatesCorrelationId(){
   HttpHeaders headers=new HttpHeaders();headers.setContentType(MediaType.APPLICATION_JSON);headers.set("X-API-Key","integration-key");headers.set("X-Correlation-ID","case-2026-12-22");
   Map<String,Object> valid=new LinkedHashMap<>();valid.put("nombreCompleto","Caso Validación");valid.put("edad",40);valid.put("frecuenciaCardiaca",72);valid.put("presionSistolica",120);valid.put("presionDiastolica",80);valid.put("spo2",99);valid.put("temperatura",36.5);valid.put("dolor",2);valid.put("gcs",15);valid.put("quejaPrincipal","Dolor");

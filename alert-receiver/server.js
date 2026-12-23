@@ -120,7 +120,7 @@ async function start() {
   if (!API_KEY) {
     throw new Error('APP_API_KEY is required');
   }
-  const redis = createClient({ url: REDIS_URL });
+  const redis = createClient({ url: REDIS_URL, disableOfflineQueue: true });
   redis.on('error', error => console.error(`Redis client error: ${error.code || error.name}`));
   await redis.connect();
   const server = createServer(redis);
@@ -140,4 +140,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, validAlert };
+module.exports = { createServer, start, validAlert };

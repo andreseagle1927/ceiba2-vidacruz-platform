@@ -1,4 +1,10 @@
 .git
-**/target
+**/.git
 .env
 **/.env
+**/target
+**/node_modules
+**/.terraform
+**/.terraform.lock.hcl
+**/coverage
+**/out

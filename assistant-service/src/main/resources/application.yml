@@ -1,6 +1,7 @@
 server.port: 8081
 spring:
   application.name: assistant-service
+  cloud.vault.enabled: false
   jackson.deserialization.accept-float-as-int: false
   codec.max-in-memory-size: 64KB
   ai:
@@ -27,5 +28,8 @@ spring:
 management:
   endpoints.web.exposure.include: health,info,metrics,prometheus
   endpoint.health.probes.enabled: true
+springdoc:
+  api-docs.path: /docs/assistant/v3/api-docs
+  swagger-ui.path: /docs/assistant/swagger-ui.html
 assistant.llm.timeout: ${LLM_TIMEOUT:30s}
 assistant.llm.enabled: ${LLM_ENABLED:true}

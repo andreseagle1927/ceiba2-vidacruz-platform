@@ -1,0 +1,20 @@
+spring:
+  config:
+    import: vault://
+  cloud:
+    vault:
+      enabled: true
+      fail-fast: true
+      uri: ${VAULT_ADDR}
+      ssl:
+        trust-store: ${VAULT_TRUST_STORE:file:/etc/vidacruz-vault/truststore.p12}
+        trust-store-password: ${VAULT_TRUST_STORE_PASSWORD}
+        trust-store-type: PKCS12
+      authentication: KUBERNETES
+      kubernetes:
+        role: ${VAULT_ROLE}
+        service-account-token-file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      kv:
+        enabled: true
+        backend: secret
+        application-name: ${spring.application.name}

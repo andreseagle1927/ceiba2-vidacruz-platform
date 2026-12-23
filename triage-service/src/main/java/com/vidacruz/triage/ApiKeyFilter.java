@@ -25,7 +25,11 @@ public final class ApiKeyFilter implements WebFilter {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String path = exchange.getRequest().getPath().value();
-        if (path.equals("/actuator/health") || path.startsWith("/actuator/health/")) {
+        if (path.equals("/actuator/health") || path.startsWith("/actuator/health/")
+                || path.equals("/docs/triage/swagger-ui.html") || path.startsWith("/docs/triage/swagger-ui/")
+                || path.startsWith("/docs/triage/v3/api-docs")
+                || path.startsWith("/swagger-ui/")
+                || path.startsWith("/webjars/")) {
             return chain.filter(exchange);
         }
         String supplied = exchange.getRequest().getHeaders().getFirst("X-API-Key");

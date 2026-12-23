@@ -1,0 +1,249 @@
+openapi: 3.1.0
+info:
+  title: VidaCruz API
+  version: 1.0.0
+  description: >-
+    API contract for the VidaCruz triage and protocol assistant services. Interactive
+    service-specific Swagger UIs are served by each service at /swagger-ui.html.
+servers:
+  - url: https://vidacruz.adrenocromo.com
+    description: Hetzner edge routes both services
+tags:
+  - name: Triage
+  - name: Assistant
+security:
+  - ApiKeyAuth: []
+paths:
+  /triage/pacientes:
+    post:
+      tags: [Triage]
+      operationId: registerPatient
+      summary: Register and classify an emergency visit
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PatientInput'}
+            example:
+              nombreCompleto: Caso Demo
+              edad: 40
+              frecuenciaCardiaca: 130
+              presionSistolica: 180
+              presionDiastolica: 110
+              spo2: 97
+              temperatura: 36.8
+              dolor: 8
+              gcs: 15
+              quejaPrincipal: Dolor toracico
+      responses:
+        '201':
+          description: Visit registered
+          headers:
+            X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /triage/pacientes/{id}:
+    get:
+      tags: [Triage]
+      operationId: getPatient
+      summary: Get a registered visit
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+      responses:
+        '200':
+          description: Visit found
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /triage/pacientes/{id}/estado:
+    patch:
+      tags: [Triage]
+      operationId: transitionVisit
+      summary: Move a visit to a valid next state
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: {type: string, enum: [EN_CONSULTA, ALTA]}
+      responses:
+        '200':
+          description: State transition applied
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /triage/reportes/operacion:
+    get:
+      tags: [Triage]
+      operationId: getOperationsReport
+      summary: Get operational visit metrics for a time interval
+      parameters:
+        - name: desde
+          in: query
+          required: true
+          description: Inclusive start timestamp with UTC offset.
+          schema: {type: string, format: date-time}
+        - name: hasta
+          in: query
+          required: true
+          description: Exclusive end timestamp with UTC offset; must be after desde.
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Report rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: object, additionalProperties: true}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /asistente/consulta:
+    post:
+      tags: [Assistant]
+      operationId: askProtocolQuestion
+      summary: Ask a question against the available protocol corpus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pregunta]
+              properties:
+                pregunta: {type: string, minLength: 1}
+            example: {pregunta: "Cuando se administra el primer antibiotico en sepsis?"}
+      responses:
+        '200':
+          description: Grounded answer or explicit abstention
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [respuesta, fuentes]
+                properties:
+                  respuesta: {type: string}
+                  fuentes:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503':
+          description: A matching protocol was found but the answer provider is unavailable.
+  /asistente/estado-urgencias:
+    get:
+      tags: [Assistant]
+      operationId: getActiveEmergencyCounts
+      summary: Read the current severity-level projection
+      responses:
+        '200':
+          description: Active visit count by triage level
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {type: integer, minimum: 0}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503':
+          description: Redis projection is unavailable.
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    PatientId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    CorrelationId:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+  headers:
+    CorrelationId:
+      schema: {type: string}
+  responses:
+    BadRequest:
+      description: Request validation failed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: Missing or invalid API key
+    NotFound:
+      description: Visit does not exist
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Requested state transition is not valid
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    PatientInput:
+      type: object
+      required:
+        - nombreCompleto
+        - edad
+        - frecuenciaCardiaca
+        - presionSistolica
+        - presionDiastolica
+        - spo2
+        - temperatura
+        - dolor
+        - gcs
+        - quejaPrincipal
+      properties:
+        nombreCompleto: {type: string, minLength: 3, maxLength: 100}
+        edad: {type: integer, minimum: 0, maximum: 120}
+        frecuenciaCardiaca: {type: integer, minimum: 20, maximum: 250}
+        presionSistolica: {type: integer, minimum: 60, maximum: 260}
+        presionDiastolica: {type: integer, minimum: 30, maximum: 160}
+        spo2: {type: integer, minimum: 70, maximum: 100}
+        temperatura: {type: number, minimum: 34, maximum: 42}
+        dolor: {type: integer, minimum: 0, maximum: 10}
+        gcs: {type: integer, minimum: 3, maximum: 15}
+        quejaPrincipal: {type: string, minLength: 1}
+    Visit:
+      type: object
+      required: [id, paciente, nivel, slaMinutos, estado, fechaRegistro, fechaEstado, escalado, version]
+      properties:
+        id: {type: string, format: uuid}
+        paciente: {$ref: '#/components/schemas/PatientInput'}
+        nivel: {type: string, enum: [CRITICO, URGENTE, URGENTE_2, NO_URGENTE, NO_URGENTE_2]}
+        slaMinutos: {type: integer, minimum: 0}
+        estado: {type: string, enum: [REGISTRADO, EN_CONSULTA, ALTA]}
+        fechaRegistro: {type: string, format: date-time}
+        fechaEstado: {type: string, format: date-time}
+        primeraConsulta: {type: [string, 'null'], format: date-time}
+        escalado: {type: boolean}
+        version: {type: integer, minimum: 1}
+    ApiError:
+      type: object
+      required: [codigo, mensaje, correlationId]
+      properties:
+        codigo: {type: string}
+        mensaje: {type: string}
+        correlationId: {type: [string, 'null']}

@@ -1,0 +1,129 @@
+{
+  "info": {
+    "_postman_id": "ceiba2-acceptance-2026-12-23",
+    "name": "CEIBA2 API acceptance checks",
+    "description": "Provider-independent HTTP acceptance checks for the current Triage and Assistant APIs. Run in order against the local Compose stack.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.environment.set('correlationId', 'postman-' + pm.variables.replaceIn('{{$guid}}'));",
+          "if (!pm.environment.get('reportFrom') || !pm.environment.get('reportTo')) {",
+          "  const now = new Date();",
+          "  const from = new Date(now); from.setUTCMinutes(0, 0, 0);",
+          "  const to = new Date(from.getTime() + 60 * 60 * 1000);",
+          "  pm.environment.set('reportFrom', from.toISOString());",
+          "  pm.environment.set('reportTo', to.toISOString());",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Reject missing API key",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{triageUrl}}/triage/pacientes/00000000-0000-0000-0000-000000000000"
+          },
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('missing API key is rejected', () => pm.response.to.have.status(401));"]}}]
+        }
+      ]
+    },
+    {
+      "name": "Triage lifecycle and validation",
+      "item": [
+        {
+          "name": "Register critical synthetic visit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key":"X-API-Key","value":"{{apiKey}}"},
+              {"key":"X-Correlation-ID","value":"{{correlationId}}"},
+              {"key":"Content-Type","value":"application/json"}
+            ],
+            "body": {"mode":"raw","raw":"{\n  \"nombreCompleto\": \"Postman Caso Uno\",\n  \"edad\": 40,\n  \"frecuenciaCardiaca\": 130,\n  \"presionSistolica\": 180,\n  \"presionDiastolica\": 110,\n  \"spo2\": 97,\n  \"temperatura\": 36.8,\n  \"dolor\": 8,\n  \"gcs\": 15,\n  \"quejaPrincipal\": \"Dolor torácico\"\n}","options":{"raw":{"language":"json"}}},
+            "url": "{{triageUrl}}/triage/pacientes"
+          },
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":[
+            "pm.test('registration returns 201', () => pm.response.to.have.status(201));",
+            "const body = pm.response.json();",
+            "pm.test('classification and registration contract are present', () => { pm.expect(body.id).to.be.a('string'); pm.expect(body.nivel).to.eql('CRITICO'); pm.expect(body.slaMinutos).to.eql(5); pm.expect(body.estado).to.eql('REGISTRADO'); pm.expect(body.fechaRegistro).to.be.a('string'); });",
+            "pm.environment.set('patientId', body.id);"
+          ]}}]
+        },
+        {
+          "name": "Read registered visit",
+          "request": {"method":"GET","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"}],"url":"{{triageUrl}}/triage/pacientes/{{patientId}}"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('visit lookup returns 200', () => pm.response.to.have.status(200));","const body = pm.response.json();","pm.test('lookup contains visit, patient and lifecycle fields', () => { pm.expect(body.id).to.eql(pm.environment.get('patientId')); pm.expect(body.paciente.nombreCompleto).to.eql('Postman Caso Uno'); pm.expect(body.estado).to.eql('REGISTRADO'); pm.expect(body).to.have.property('primeraConsulta'); pm.expect(body).to.have.property('escalado'); });"]}}]
+        },
+        {
+          "name": "Move visit to consultation",
+          "request": {"method":"PATCH","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"estado\":\"EN_CONSULTA\"}","options":{"raw":{"language":"json"}}},"url":"{{triageUrl}}/triage/pacientes/{{patientId}}/estado"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('consult transition returns 200', () => pm.response.to.have.status(200));","pm.test('state changed and first consultation was recorded', () => { const b=pm.response.json(); pm.expect(b.estado).to.eql('EN_CONSULTA'); pm.expect(b.primeraConsulta).to.be.a('string'); });"]}}]
+        },
+        {
+          "name": "Discharge visit",
+          "request": {"method":"PATCH","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"estado\":\"ALTA\"}","options":{"raw":{"language":"json"}}},"url":"{{triageUrl}}/triage/pacientes/{{patientId}}/estado"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('discharge transition returns 200', () => pm.response.to.have.status(200));","pm.test('discharge preserves first consultation timestamp', () => { const b=pm.response.json(); pm.expect(b.estado).to.eql('ALTA'); pm.expect(b.primeraConsulta).to.be.a('string'); });"]}}]
+        },
+        {
+          "name": "Reject repeated discharge transition",
+          "request": {"method":"PATCH","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"estado\":\"ALTA\"}","options":{"raw":{"language":"json"}}},"url":"{{triageUrl}}/triage/pacientes/{{patientId}}/estado"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('invalid repeated transition returns 409', () => pm.response.to.have.status(409));","pm.test('conflict has the expected error code', () => pm.expect(pm.response.json().codigo).to.eql('TRANSICION_INVALIDA')); "]}}]
+        },
+        {
+          "name": "Reject invalid oxygen saturation",
+          "request": {"method":"POST","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"nombreCompleto\":\"Postman Invalid\",\"edad\":40,\"frecuenciaCardiaca\":70,\"presionSistolica\":120,\"presionDiastolica\":80,\"spo2\":101,\"temperatura\":36.5,\"dolor\":2,\"gcs\":15,\"quejaPrincipal\":\"Herida\"}","options":{"raw":{"language":"json"}}},"url":"{{triageUrl}}/triage/pacientes"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('out of range registration returns 400', () => pm.response.to.have.status(400));","pm.test('validation response has error code', () => pm.expect(pm.response.json().codigo).to.eql('CAMPO_INVALIDO')); "]}}]
+        }
+      ]
+    },
+    {
+      "name": "Reports and Assistant",
+      "item": [
+        {
+          "name": "Reject reversed report interval",
+          "request": {"method":"GET","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"}],"url":{"raw":"{{triageUrl}}/triage/reportes/operacion?desde=2026-10-29T16:00:00Z&hasta=2026-10-29T14:00:00Z","host":["{{triageUrl}}"],"path":["triage","reportes","operacion"],"query":[{"key":"desde","value":"2026-10-29T16:00:00Z"},{"key":"hasta","value":"2026-10-29T14:00:00Z"}]}},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('reversed report interval returns 400', () => pm.response.to.have.status(400));","pm.test('report interval error is explicit', () => pm.expect(pm.response.json().codigo).to.eql('CAMPO_INVALIDO')); "]}}]
+        },
+        {
+          "name": "Read operational report",
+          "request": {"method":"GET","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"}],"url":{"raw":"{{triageUrl}}/triage/reportes/operacion?desde={{reportFrom}}&hasta={{reportTo}}","host":["{{triageUrl}}"],"path":["triage","reportes","operacion"],"query":[{"key":"desde","value":"{{reportFrom}}"},{"key":"hasta","value":"{{reportTo}}"}]}},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('report query returns 200', () => pm.response.to.have.status(200));","const rows=pm.response.json();","pm.test('report is an array of ordered hourly rows', () => { pm.expect(rows).to.be.an('array'); for (const row of rows) { pm.expect(row.hora).to.be.a('string'); pm.expect(row.total).to.be.a('number'); pm.expect(row.porNivel).to.include.all.keys('CRITICO','URGENTE','URGENTE_2','NO_URGENTE','NO_URGENTE_2'); pm.expect(row).to.have.property('esperaPromedioMinutos'); pm.expect(row).to.have.property('p95Minutos'); } for(let i=1;i<rows.length;i++) pm.expect(Date.parse(rows[i-1].hora)).to.be.below(Date.parse(rows[i].hora)); });"]}}]
+        },
+        {
+          "name": "Read all urgency counts",
+          "request": {"method":"GET","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"}],"url":"{{assistantUrl}}/asistente/estado-urgencias"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('urgency projection returns 200', () => pm.response.to.have.status(200));","pm.test('all five urgency keys are non-negative integers', () => { const b=pm.response.json(); pm.expect(Object.keys(b).sort()).to.eql(['CRITICO','NO_URGENTE','NO_URGENTE_2','URGENTE','URGENTE_2']); for(const v of Object.values(b)) { pm.expect(v).to.be.a('number'); pm.expect(v).to.be.at.least(0); } });"]}}]
+        },
+        {
+          "name": "Abstain on unsupported protocol question",
+          "request": {"method":"POST","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"pregunta\":\"¿Cómo tramito una licencia de conducir?\"}","options":{"raw":{"language":"json"}}},"url":"{{assistantUrl}}/asistente/consulta"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('unsupported question returns 200 abstention', () => pm.response.to.have.status(200));","pm.test('abstention is exact and has no sources', () => pm.expect(pm.response.json()).to.eql({respuesta:'No existe protocolo disponible',fuentes:[]}));"]}}]
+        },
+        {
+          "name": "Optional: retrieve exact supported protocol section",
+          "request": {"method":"POST","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"pregunta\":\"¿Cuáles son los criterios de sepsis qSOFA?\"}","options":{"raw":{"language":"json"}}},"url":"{{assistantUrl}}/asistente/consulta"},
+          "event": [
+            {"listen":"prerequest","script":{"type":"text/javascript","exec":["if (pm.environment.get('runProviderCheck') !== 'true') pm.execution.skipRequest();"]}},
+            {"listen":"test","script":{"type":"text/javascript","exec":["pm.test('supported query returns grounded protocol content', () => pm.response.to.have.status(200));","pm.test('answer exactly matches PROTO-002 Criterios', () => { const b=pm.response.json(); pm.expect(b.respuesta).to.eql('2 o más de: frecuencia respiratoria ≥ 22, alteración del estado mental, presión sistólica ≤ 100 mmHg.'); pm.expect(b.fuentes).to.include.deep.members([{protocolo:'PROTO-002',seccion:'Criterios'}]); });"]}}
+          ]
+        },
+        {
+          "name": "Reject blank protocol question",
+          "request": {"method":"POST","header":[{"key":"X-API-Key","value":"{{apiKey}}"},{"key":"X-Correlation-ID","value":"{{correlationId}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"pregunta\":\"   \"}","options":{"raw":{"language":"json"}}},"url":"{{assistantUrl}}/asistente/consulta"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('blank question returns 400', () => pm.response.to.have.status(400));","pm.test('blank question has validation code', () => pm.expect(pm.response.json().codigo).to.eql('CAMPO_INVALIDO')); "]}}]
+        }
+      ]
+    }
+  ]
+}

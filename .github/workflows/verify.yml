@@ -22,8 +22,31 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: alert-receiver/package-lock.json
-      - name: Run Java unit and acceptance tests
-        run: ./mvnw test
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Validate cloud infrastructure Terraform
+        run: |
+          for directory in deploy/aws/terraform deploy/azure/terraform; do
+            terraform -chdir="$directory" init -backend=false
+            terraform -chdir="$directory" fmt -check
+            terraform -chdir="$directory" validate
+          done
+      - name: Run Java tests and generate JaCoCo reports
+        run: ./mvnw verify
+      - name: Run SonarQube analysis when configured
+        if: ${{ github.event_name == 'push' && vars.SONAR_HOST_URL != '' && vars.SONAR_PROJECT_KEY != '' }}
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >-
+          ./mvnw -B
+          org.sonarsource.scanner.maven:sonar-maven-plugin:4.0.1.6619:sonar
+          -Dsonar.host.url="$SONAR_HOST_URL"
+          -Dsonar.projectKey="$SONAR_PROJECT_KEY"
+          -Dsonar.qualitygate.wait=true
       - name: Run alert receiver tests
         working-directory: alert-receiver
         run: npm ci && npm test

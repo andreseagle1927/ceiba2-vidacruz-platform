@@ -1,0 +1,16 @@
+subscription_id = "00000000-0000-0000-0000-000000000000" # Replace with the intended subscription after successful Azure sign-in.
+location        = "eastus2"
+name_suffix     = "replace5"
+
+kubernetes_version = "1.36" # Change only after checking AKS regional support.
+node_vm_size        = "Standard_D2s_v5"
+
+api_server_authorized_ip_ranges = ["203.0.113.10/32"] # Replace with the operator's current public egress IP.
+kubernetes_admin_group_object_ids = [
+  "00000000-0000-0000-0000-000000000000", # Replace with a real Microsoft Entra security group object ID.
+]
+ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIReplaceWithARealPublicKey azureuser" # Use a public key only.
+
+tags = {
+  Project = "CEIBA2"
+}
