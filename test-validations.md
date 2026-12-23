@@ -94,7 +94,8 @@ Capture one authenticated webhook for a winning escalation and none for other ev
 - **Kafka restart:** Passed. A synthetic `restart-proof` record in `persistence-probe` was produced, the `kafka-0` pod was deleted, and the record was read after the StatefulSet recreated the pod. Existing Kafka KRaft data was copied to the PVC during migration.
 - **Redis restart:** Passed. A synthetic key survived deleting and recreating `redis-0`; the key was removed after verification.
 - **Public HTTPS edge:** Passed. `http://vidacruz.adrenocromo.com/` returned a redirect; HTTPS root returned 200; missing-key API calls returned 401; authenticated Assistant status and operations report returned 200.
-- **Still open:** off-host backup and restore; node loss; multi-node availability; ingress-controller behavior; broader T01–T09 acceptance suite.
+- **Still open:** recurring off-host backup and restore; node loss; multi-node availability; ingress-controller behavior; broader T01–T09 acceptance suite.
 
 - **PostgreSQL pod restart:** Passed. A synthetic row in `ops_recovery_probe` remained after Kubernetes recreated `postgres-0` on the same bound 2 GiB PVC. The probe table is removed after backup validation.
 - **PostgreSQL dump and restore:** Passed. The custom-format archive passed `pg_restore --list`, restored into an isolated temporary database, and had matching row counts for visits, audit, and outbox. The systemd service completed successfully and the daily timer is enabled.
+- **One-time off-host copy:** Passed. A private Drive copy was downloaded and its 7,703-byte size and SHA-256 matched the server archive. Recurring off-host upload remains unverified because the server has no Drive OAuth client/configuration.

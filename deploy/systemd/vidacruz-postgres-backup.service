@@ -8,6 +8,7 @@ Type=oneshot
 User=andres
 Group=andres
 WorkingDirectory=/home/andres/CEIBA2-k8s-deploy
+EnvironmentFile=-/etc/vidacruz/backup.env
 ExecStart=/home/andres/CEIBA2-k8s-deploy/deploy/k8s/backup-postgres-hetzner.sh
 UMask=0077
 ProtectSystem=full

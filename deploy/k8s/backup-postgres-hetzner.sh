@@ -27,5 +27,13 @@ test -s "$partial"
 "${kubectl[@]}" -n "$namespace" exec postgres-0 -- rm -f "$pod_archive"
 mv "$partial" "$archive"
 chmod 600 "$archive"
+
+if [[ -n ${VIDACRUZ_BACKUP_REMOTE:-} ]]; then
+  command -v rclone >/dev/null || { echo 'VIDACRUZ_BACKUP_REMOTE is set but rclone is not installed.' >&2; exit 1; }
+  remote_archive="${VIDACRUZ_BACKUP_REMOTE%/}/$(basename "$archive")"
+  rclone copyto "$archive" "$remote_archive"
+  rclone check "$archive" "$remote_archive" --download
+fi
+
 find "$backup_dir" -maxdepth 1 -type f -name 'vidacruz-postgres-*.dump' -mtime +14 -delete
 printf 'Created and verified %s\n' "$archive"
