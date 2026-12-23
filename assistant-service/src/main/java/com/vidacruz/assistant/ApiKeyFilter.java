@@ -1,0 +1,3 @@
+package com.vidacruz.assistant;
+import org.springframework.beans.factory.annotation.Value;import org.springframework.http.HttpStatus;import org.springframework.stereotype.Component;import org.springframework.web.server.*;import reactor.core.publisher.Mono;
+@Component public class ApiKeyFilter implements WebFilter { @Value("${APP_API_KEY:local-dev-key}") String expected; public Mono<Void> filter(ServerWebExchange e,WebFilterChain c){String p=e.getRequest().getPath().value();if(p.startsWith("/actuator/"))return c.filter(e);String supplied=e.getRequest().getHeaders().getFirst("X-API-Key");if(expected.equals(supplied))return c.filter(e);e.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);return e.getResponse().setComplete();}}

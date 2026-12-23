@@ -1,0 +1,15 @@
+server.port: 8081
+spring:
+  application.name: assistant-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:kafka:9092}
+    consumer:
+      group-id: assistant-projection
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+  data.redis.host: ${REDIS_HOST:redis}
+  data.redis.port: ${REDIS_PORT:6379}
+management:
+  endpoints.web.exposure.include: health,info,metrics,prometheus
+  endpoint.health.probes.enabled: true

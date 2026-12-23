@@ -1,0 +1,47 @@
+# VidaCruz WebFlux challenge
+
+Two Spring Boot 3 / Java 21 WebFlux services. This repository is an in-progress implementation of the supplied challenge. Local Compose starts PostgreSQL, Kafka, Redis and both APIs. `X-API-Key` is required on business routes, and `APP_API_KEY` controls it. Provider questions require `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` as environment settings. Compose passes the LLM settings from `.env`. Set `LLM_API_KEY` to enable matching clinical questions. Without a provider key, those questions return 503. The known out-of-corpus diabetes query returns the fixed abstention without calling the provider.
+
+## Run locally
+
+Install Docker Engine with Compose v2. From this directory run
+
+```sh
+cp .env.example .env
+docker compose up --build -d
+```
+
+The APIs use host ports 18080 (Triage) and 18081 (Assistant), and the local alert receiver uses 18090 because port 8080 is occupied on the development machine. The local key defaults to `local-dev-key`. Replace it before exposing the services. Build and unit tests run with `./mvnw test`.
+
+Register an exercise patient
+
+```sh
+curl -i http://localhost:18080/triage/pacientes \
+  -H 'X-API-Key: local-dev-key' -H 'Content-Type: application/json' \
+  -d '{"nombreCompleto":"Caso Uno","edad":40,"frecuenciaCardiaca":130,"presionSistolica":180,"presionDiastolica":110,"spo2":97,"temperatura":36.8,"dolor":8,"gcs":15,"quejaPrincipal":"Dolor torácico"}'
+```
+
+Implemented features include validation and RN-01 classification, persisted registration and lookup, valid lifecycle transitions, append-only audit inserts, registration/transition/escalation outbox records, periodic SLA escalation, Kafka publication, Kafka-to-Redis active visit counts, an OpenAI-compatible protocol-section selector with a Resilience4j circuit breaker, API key filters, actuator health, and an hourly PostgreSQL SQL report. The report accepts offset timestamps in `desde` and `hasta`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Client --> T[Triage WebFlux]
+  T -->|R2DBC| DB[(PostgreSQL)]
+  T -->|outbox publisher| K[Kafka triaje.eventos]
+  Client --> A[Assistant WebFlux]
+  K -. planned projection .-> A
+  A -. planned read model .-> R[(Redis)]
+  A -. planned provider RAG .-> L[LLM]
+```
+
+The assignment's intended boundaries and ADRs are described in [spec.md](spec.md). The desired architecture uses domain/application/adapters per service, an outbox for reliable delivery, Redis for the assistant's event projection and evidence constrained RAG. Current code does not yet implement every described component.
+
+## Delivery status and remaining requirements
+
+The local stack has been built and started. A synthetic CRITICO registration returned 201, and the record remained available after restarting Triage. Unit tests pass. The outbox has published a registration event and the Kafka topic exists.
+
+This is not a complete challenge submission. Transition events are not yet added to the outbox, SLA escalation is not yet persisted, assistant counts do not consume Kafka and currently return zeroes, assistant retrieves source sections through an OpenAI-compatible model and returns exact corpus passages with citations. The provider call is protected by a Resilience4j circuit breaker, but needs a configured key and still needs broader anti-hallucination tests, and the alert webhook is not implemented. Auth currently uses a shared API key. Integration tests are limited. A starter AKS manifest is in `deploy/k8s/vidacruz.yaml`. It requires image publishing, external PostgreSQL/Kafka networking, Secret creation and cluster smoke tests. No Azure deployment or evaluator repository has been provided. Do not use this as a clinical system.
+
+See [test-validations.md](test-validations.md) for target acceptance coverage and [plan.md](plan.md) for outstanding implementation steps. No Azure endpoint is available yet.

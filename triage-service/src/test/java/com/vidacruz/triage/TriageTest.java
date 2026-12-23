@@ -1,0 +1,9 @@
+package com.vidacruz.triage;
+import org.junit.jupiter.api.*;import java.time.*;import static org.junit.jupiter.api.Assertions.*;
+class TriageTest {
+ static Triage.Input input(int hr,int sys,int dia,int spo2,double temp,int pain,int gcs,String complaint){return new Triage.Input("Caso de prueba",40,hr,sys,dia,spo2,temp,pain,gcs,complaint);}
+ @Test void classifiesReferenceCases(){assertEquals(Triage.Level.CRITICO,Triage.classify(input(130,180,110,97,36.8,8,15,"Dolor torácico")));assertEquals(Triage.Level.URGENTE,Triage.classify(input(95,150,95,91,37,4,15,"Dificultad para respirar")));assertEquals(Triage.Level.URGENTE_2,Triage.classify(input(88,130,85,98,38.2,6,15,"Fiebre")));assertEquals(Triage.Level.NO_URGENTE,Triage.classify(input(72,120,80,99,36.5,2,15,"Herida por cortar")));assertEquals(Triage.Level.NO_URGENTE_2,Triage.classify(input(70,115,75,99,36.4,0,15,"Renovación de recetario")));assertEquals(Triage.Level.CRITICO,Triage.classify(input(35,80,50,85,35.9,0,6,"Inconsciente")));}
+ @Test void transitionsAndEscalationAreIdempotent(){MutableClock clock=new MutableClock();Triage.Store s=new Triage.Store(clock);var v=s.register(input(130,180,110,97,36.8,8,15,"Dolor"));assertEquals(5,v.slaMinutos()); clock.advance(Duration.ofMinutes(6)); assertEquals(1,s.escalateDue());assertEquals(0,s.escalateDue());assertEquals(2,s.events().size());assertTrue(s.get(v.id()).escalado());var c=s.transition(v.id(),Triage.State.EN_CONSULTA);assertEquals(Triage.State.EN_CONSULTA,c.estado());assertEquals(3,s.events().size());}
+ @Test void rejectsInvalidPressure(){assertThrows(IllegalArgumentException.class,()->Triage.validate(input(80,100,100,98,36.5,2,15,"Dolor")));}
+ static class MutableClock extends Clock { Instant now=Instant.parse("2026-10-29T00:00:00Z"); void advance(Duration d){now=now.plus(d);} public ZoneId getZone(){return ZoneOffset.UTC;} public Clock withZone(ZoneId z){return this;} public Instant instant(){return now;} }
+}
