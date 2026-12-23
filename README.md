@@ -82,7 +82,7 @@ To deploy the same version onto the configured SSH server's Kubernetes cluster, 
 - Kafka retained its existing KRaft data during migration. A synthetic probe record and a Redis key survived deleting and recreating their pods. The probe key was removed after verification.
 - HTTPS redirect, the public API root, unauthenticated 401 responses, authenticated assistant status (200), and authenticated operations report (200) were verified through the domain.
 - DNS is proxied by Cloudflare. The origin certificate was provisioned with Certbot and the host Nginx config is in `deploy/nginx/vidacruz.conf`.
-- No node-loss, backup restore, multi-node failover, PostgreSQL restart, Kubernetes Ingress-controller, Azure deployment, or full clinical validation was performed.
+- No node-loss recovery, multi-node failover, Kubernetes Ingress-controller, Azure deployment, or full clinical validation was performed. PostgreSQL pod restart and isolated backup restore were verified separately below.
 
 
 ### PostgreSQL backup and restore

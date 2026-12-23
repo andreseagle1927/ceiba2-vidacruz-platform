@@ -54,6 +54,35 @@ class TriageFlowIntegrationTest {
           .headers(h->h.addAll(headers)).exchange().expectStatus().isOk().expectBody(List.class)
           .value(rows->assertThat(rows).anySatisfy(row->{Map report=(Map)row;assertThat(report.get("total")).isInstanceOf(Number.class);assertThat((Map)report.get("porNivel")).containsEntry("CRITICO",1);}));
  }
+ @Test void reportMatchesTheHourlySqlOracleAndKeepsAllFiveLevelBuckets(){
+  List<Triage.Input> fixtures=List.of(
+          new Triage.Input("Reporte E1",40,130,180,110,97,36.8,8,15,"Dolor torácico"),
+          new Triage.Input("Reporte E2",40,95,150,95,91,37.0,4,15,"Disnea"),
+          new Triage.Input("Reporte E3",40,88,130,85,98,38.2,6,15,"Fiebre"),
+          new Triage.Input("Reporte E4",40,72,120,80,99,36.5,2,15,"Herida"),
+          new Triage.Input("Reporte E5",40,70,115,75,99,36.4,0,15,"Renovación de recetario"));
+  List<String> registrations=List.of("2026-10-29T14:00:00Z","2026-10-29T14:10:00Z","2026-10-29T14:20:00Z","2026-10-29T14:59:00Z","2026-10-29T15:00:00Z");
+  List<String> consultations=Arrays.asList("2026-10-29T14:02:00Z","2026-10-29T14:22:00Z",null,null,null);
+  for(int index=0;index<fixtures.size();index++){
+   UUID id=visits.register(fixtures.get(index)).block().id();
+   org.springframework.r2dbc.core.DatabaseClient.GenericExecuteSpec update=db.sql("UPDATE triage_visit SET registered_at=:registered,first_consult_at=:consult,state='ALTA' WHERE id=:id")
+           .bind("id",id).bind("registered",OffsetDateTime.parse(registrations.get(index)));
+   update=consultations.get(index)==null?update.bindNull("consult",OffsetDateTime.class):update.bind("consult",OffsetDateTime.parse(consultations.get(index)));
+   assertThat(update.fetch().rowsUpdated().block()).isEqualTo(1L);
+  }
+  List<Map<String,Object>> rows=visits.report(OffsetDateTime.parse("2026-10-29T14:00:00Z"),OffsetDateTime.parse("2026-10-29T16:00:00Z")).block();
+  assertThat(rows).hasSize(2);
+  assertThat(rows.get(0).get("total")).isEqualTo(4L);
+  assertThat((Map<String,Object>)rows.get(0).get("porNivel")).containsExactly(
+          org.assertj.core.api.Assertions.entry("CRITICO",1L),org.assertj.core.api.Assertions.entry("URGENTE",1L),
+          org.assertj.core.api.Assertions.entry("URGENTE_2",1L),org.assertj.core.api.Assertions.entry("NO_URGENTE",1L),
+          org.assertj.core.api.Assertions.entry("NO_URGENTE_2",0L));
+  assertThat(((Number)rows.get(0).get("esperaPromedioMinutos")).doubleValue()).isEqualTo(7.0);
+  assertThat(((Number)rows.get(0).get("p95Minutos")).doubleValue()).isEqualTo(11.5);
+  assertThat(rows.get(1).get("total")).isEqualTo(1L);
+  assertThat(rows.get(1).get("esperaPromedioMinutos")).isNull();
+  assertThat(rows.get(1).get("p95Minutos")).isNull();
+ }
  @Test void invalidTransitionIsConflictAndDoesNotWriteAudit(){
   HttpHeaders headers=new HttpHeaders();headers.setContentType(MediaType.APPLICATION_JSON);headers.set("X-API-Key","integration-key");Map<String,Object> input=Map.of("nombreCompleto","Paciente válido","edad",22,"frecuenciaCardiaca",72,"presionSistolica",120,"presionDiastolica",80,"spo2",99,"temperatura",36.5,"dolor",2,"gcs",15,"quejaPrincipal","Herida");Map created=http.post().uri("/triage/pacientes").headers(h->h.addAll(headers)).bodyValue(input).exchange().expectStatus().isCreated().expectBody(Map.class).returnResult().getResponseBody();UUID id=UUID.fromString(created.get("id").toString());http.patch().uri("/triage/pacientes/"+id+"/estado").headers(h->h.addAll(headers)).bodyValue(Map.of("estado","ALTA")).exchange().expectStatus().isOk();http.patch().uri("/triage/pacientes/"+id+"/estado").headers(h->h.addAll(headers)).bodyValue(Map.of("estado","EN_CONSULTA")).exchange().expectStatus().isEqualTo(HttpStatus.CONFLICT);Long audits=db.sql("SELECT count(*) AS n FROM triage_audit WHERE patient_id=:id").bind("id",id).map((r,m)->r.get("n",Long.class)).one().block();assertThat(audits).isEqualTo(2L);Long firstConsult=db.sql("SELECT count(*) AS n FROM triage_visit WHERE id=:id AND first_consult_at IS NULL").bind("id",id).map((r,m)->r.get("n",Long.class)).one().block();assertThat(firstConsult).as("direct discharge must not set first_consult_at").isEqualTo(1L);
  }
