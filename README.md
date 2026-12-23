@@ -117,6 +117,19 @@ The service UIs include request and response schemas and an **Authorize** contro
 
 Swagger pages are public. The business routes remain protected.
 
+### Public links
+
+```text
+Production site: https://vidacruz.adrenocromo.com/
+Triage Swagger UI: https://vidacruz.adrenocromo.com/docs/triage/swagger-ui.html
+Assistant Swagger UI: https://vidacruz.adrenocromo.com/docs/assistant/swagger-ui.html
+GitHub repository: https://github.com/andreseagle1927/ceiba2-vidacruz-platform
+README: https://github.com/andreseagle1927/ceiba2-vidacruz-platform/blob/main/README.md
+OpenAPI specification: https://github.com/andreseagle1927/ceiba2-vidacruz-platform/blob/main/api/openapi.yaml
+Test and validation report: https://github.com/andreseagle1927/ceiba2-vidacruz-platform/blob/main/test-validations.md
+GitHub Actions verification: https://github.com/andreseagle1927/ceiba2-vidacruz-platform/actions/runs/51435780430
+```
+
 ## Verify changes
 
 | Check | Command | Recent result |
