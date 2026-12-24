@@ -22,7 +22,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: alert-receiver/package-lock.json
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.17.3
           terraform_wrapper: false
