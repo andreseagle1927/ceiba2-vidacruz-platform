@@ -1,5 +1,6 @@
 .env
 **/.env
+.local-api-key.txt
 **/target/
 **/node_modules/
 .idea/
