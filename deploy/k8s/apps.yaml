@@ -39,10 +39,21 @@ spec:
         app: triage
     spec:
       serviceAccountName: vidacruz-triage
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: triage
         image: ceiba2-triage:latest
         imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
         ports:
         - name: http
           containerPort: 8080
@@ -92,7 +103,11 @@ spec:
         - name: vault-client-trust
           mountPath: /etc/vidacruz-vault
           readOnly: true
+        - name: tmp
+          mountPath: /tmp
       volumes:
+      - name: tmp
+        emptyDir: {}
       - name: vault-client-trust
         secret:
           secretName: vault-client-trust
@@ -131,10 +146,21 @@ spec:
         app: assistant
     spec:
       serviceAccountName: vidacruz-assistant
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: assistant
         image: ceiba2-assistant:latest
         imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
         ports:
         - name: http
           containerPort: 8081
@@ -182,7 +208,11 @@ spec:
         - name: vault-client-trust
           mountPath: /etc/vidacruz-vault
           readOnly: true
+        - name: tmp
+          mountPath: /tmp
       volumes:
+      - name: tmp
+        emptyDir: {}
       - name: vault-client-trust
         secret:
           secretName: vault-client-trust

@@ -163,12 +163,19 @@ This is a live single-node deployment, not a highly available or clinically cert
 
 - **Hetzner Kubernetes:** current live host. Application manifests are in [`deploy/k8s`](deploy/k8s); the host deployment script is [`deploy/k8s/deploy-hetzner.sh`](deploy/k8s/deploy-hetzner.sh). The server uses Nginx for public TLS and routing; this is not a Kubernetes Ingress controller.
 - **Vault:** active on Hetzner for service credentials. See [`deploy/vault/README.md`](deploy/vault/README.md) for authentication, policies, and recovery procedure. Vault and Kubernetes are single-node; off-host Vault snapshot recovery remains open.
+
 - **Azure:** optional AKS and ACR Terraform. No Azure resources were provisioned because the account did not have an accessible subscription. See [`deploy/azure/README.md`](deploy/azure/README.md).
 - **AWS:** optional EKS Terraform and a local emulator. No AWS cluster or cloud resources were provisioned. See [`deploy/aws/README.md`](deploy/aws/README.md).
 
 For local development, keep secrets in the ignored `.env`. Production services read credentials from Vault. Do not add `.env`, Terraform state, private keys, recovery shares, or patient records to Git.
 
 PostgreSQL local backup and restore checks are recorded in [`test-validations.md`](test-validations.md). Recurring off-host backup transfer and rehearsed host-loss recovery are still outstanding.
+
+## Application security
+
+The repository now runs CodeQL for Java and JavaScript/TypeScript on pushes, pull requests, and a weekly schedule. Pull requests also receive dependency review; Dependabot checks Maven, npm, Docker base images, Terraform providers, and GitHub Actions weekly. See [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+
+Application containers are configured to run as non-root with read-only root filesystems, dropped Linux capabilities, and runtime-default seccomp. Production secrets are fetched from Vault using scoped Kubernetes service accounts. These controls improve the baseline but do not amount to a security certification or penetration test. The public API still uses a shared API key, has no application-level rate limiter, and has not had a formal penetration test or high-volume abuse test. Kubernetes platform containers and the existing root init containers have not all been hardened to the same level.
 
 ## Repository map
 

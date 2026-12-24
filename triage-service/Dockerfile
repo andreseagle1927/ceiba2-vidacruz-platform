@@ -7,5 +7,6 @@ COPY triage-service/src triage-service/src
 RUN mvn -B -q -pl triage-service -am -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY --from=build /workspace/triage-service/target/triage-service-1.0.0-SNAPSHOT.jar app.jar
+COPY --chown=10001:10001 --from=build /workspace/triage-service/target/triage-service-1.0.0-SNAPSHOT.jar app.jar
+USER 10001:10001
 ENTRYPOINT ["java","-jar","/app/app.jar"]

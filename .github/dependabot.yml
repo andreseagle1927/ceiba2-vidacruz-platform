@@ -1,0 +1,67 @@
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: America/Bogota
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: npm
+    directory: /alert-receiver
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:15'
+      timezone: America/Bogota
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: docker
+    directory: /triage-service
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:30'
+      timezone: America/Bogota
+
+  - package-ecosystem: docker
+    directory: /assistant-service
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:45'
+      timezone: America/Bogota
+
+  - package-ecosystem: docker
+    directory: /alert-receiver
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:00'
+      timezone: America/Bogota
+
+  - package-ecosystem: terraform
+    directory: /deploy/aws/terraform
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:15'
+      timezone: America/Bogota
+
+  - package-ecosystem: terraform
+    directory: /deploy/azure/terraform
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:30'
+      timezone: America/Bogota
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '10:45'
+      timezone: America/Bogota

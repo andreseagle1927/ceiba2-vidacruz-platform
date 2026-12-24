@@ -49,6 +49,6 @@ jobs:
           -Dsonar.qualitygate.wait=true
       - name: Run alert receiver tests
         working-directory: alert-receiver
-        run: npm ci && npm test
+        run: npm ci && npm test && npm audit --omit=dev
       - name: Run PostgreSQL, Kafka and Redis integration tests
         run: ./tests/run-compose-integration.sh

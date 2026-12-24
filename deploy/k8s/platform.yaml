@@ -179,10 +179,20 @@ spec:
       labels: {app: alert-receiver}
     spec:
       serviceAccountName: vidacruz-alert-receiver
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: alert-receiver
           image: ceiba2-alert-receiver:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           ports: [{containerPort: 8090}]
           env:
             - {name: REDIS_URL, value: redis://redis:6379}
@@ -191,10 +201,13 @@ spec:
             - {name: NODE_EXTRA_CA_CERTS, value: /etc/vidacruz-vault/vault.crt}
           volumeMounts:
             - {name: vault-client-trust, mountPath: /etc/vidacruz-vault, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
           startupProbe: {httpGet: {path: /health/ready, port: 8090}, failureThreshold: 30, periodSeconds: 5}
           readinessProbe: {httpGet: {path: /health/ready, port: 8090}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health/live, port: 8090}, periodSeconds: 20}
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: vault-client-trust
           secret:
             secretName: vault-client-trust

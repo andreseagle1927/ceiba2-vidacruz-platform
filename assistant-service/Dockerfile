@@ -7,5 +7,6 @@ COPY assistant-service/src assistant-service/src
 RUN mvn -B -q -pl assistant-service -am -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY --from=build /workspace/assistant-service/target/assistant-service-1.0.0-SNAPSHOT.jar app.jar
+COPY --chown=10001:10001 --from=build /workspace/assistant-service/target/assistant-service-1.0.0-SNAPSHOT.jar app.jar
+USER 10001:10001
 ENTRYPOINT ["java","-jar","/app/app.jar"]
